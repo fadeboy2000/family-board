@@ -9,19 +9,23 @@ services:
     environment:
       - DATA_DIR=/data
     ports:
-      - "8080:8080"          # 區網內電視連這個埠
+      - "8080:8080"            # 區網：電視與看板連這個埠
+      - "127.0.0.1:8081:8081"  # 對外專用：只給 Tailscale Funnel 接（區網其他設備也連不到）
     volumes:
       - ./data:/data
-      # 相簿資料夾（PHOTO_SOURCE=local 時使用；用 synology 時可拿掉）
+      # 相簿資料夾（PHOTO_SOURCE=local 時使用；改成你放照片的位置，用 synology 時可拿掉）
       - /volume1/photo:/photos:ro
 
+  # 選用：改用 Cloudflare Tunnel（需要自己的網域）時，刪掉下面 profiles 這兩行，
+  # 並在 Cloudflare 後台把網址指到 http://board:8081
   tunnel:
+    profiles:
+      - cloudflare
     image: cloudflare/cloudflared:latest
     container_name: family-board-tunnel
     restart: unless-stopped
     command: tunnel --no-autoupdate run
     environment:
       - TUNNEL_TOKEN=${TUNNEL_TOKEN}
-    # Tunnel 在 Cloudflare 後台只放行 /line/webhook 與 /m/*（手機預覽頁）指到 http://board:8080
     depends_on:
       - board

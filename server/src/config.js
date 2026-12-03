@@ -25,7 +25,8 @@ function parseFamily(v) {
 export function loadConfig(env = process.env) {
   const dataDir = path.resolve(env.DATA_DIR || path.join(serverRoot, '..', 'data'));
   return {
-    port: Number(env.PORT || 8080),
+    port: Number(env.PORT || 8080), // 區網：電視與看板
+    publicPort: Number(env.PUBLIC_PORT || 8081), // 對外：只有 LINE webhook 與手機頁
     tz: env.TZ || 'Asia/Taipei',
     boardToken: env.BOARD_TOKEN || '',
     publicBaseUrl: (env.PUBLIC_BASE_URL || '').replace(/\/$/, ''),

@@ -4,7 +4,7 @@ import { EventHub } from './events.js';
 import { MediaStore } from './media.js';
 import { Messages } from './messages.js';
 import { Weather } from './weather.js';
-import { createApp } from './app.js';
+import { createApp, createPublicApp } from './app.js';
 import { signer } from './sign.js';
 
 const db = openDb(config.dataDir);
@@ -25,7 +25,11 @@ setupLine(ctx);
 
 const app = createApp(ctx);
 app.listen(config.port, () => {
-  console.log(`[board] http://localhost:${config.port}/board/?token=${config.boardToken ? '<BOARD_TOKEN>' : ''}`);
+  console.log(`[board] 區網看板 http://localhost:${config.port}/board/?token=${config.boardToken ? '<BOARD_TOKEN>' : ''}`);
   if (!config.boardToken) console.warn('[board] 未設定 BOARD_TOKEN，API 不需驗證（僅限開發）');
   if (!config.line.channelSecret) console.warn('[line] 未設定 LINE_CHANNEL_SECRET，LINE 功能停用');
+});
+
+createPublicApp(ctx).listen(config.publicPort, () => {
+  console.log(`[public] 對外專用埠 ${config.publicPort}（只有 /line/webhook、/m/*、/healthz）`);
 });
