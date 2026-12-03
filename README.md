@@ -36,4 +36,13 @@ npm test
 
 ## APK
 
-每次推送到 GitHub，Actions 會自動建置 `tv-app` 並把 APK 放在該次執行的 Artifacts。
+每次推送到 main，GitHub Actions 會跑後端測試、建置 `tv-app`，並更新 Releases 的「最新 APK」：
+<https://github.com/fadeboy2000/family-board/releases/download/latest-apk/family-board.apk>
+
+APK 用 repo 內固定的金鑰簽章，新版可以直接 `adb install -r` 覆蓋安裝。
+
+## 待實機確認（驗證階段）
+
+- 小米盒子能否指定第三方螢幕保護、能否把倒數疊在其他 App 上
+- Synology Photos API 參數與拍攝時間的時區（集中在 `server/src/photos/synology.js`）
+- 盒子睡眠時驚喜能否準時跳出
