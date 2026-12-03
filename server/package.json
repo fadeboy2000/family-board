@@ -1,0 +1,19 @@
+{
+  "name": "family-board-server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "家庭看板後端：LINE webhook、相簿、驚喜時刻",
+  "main": "src/index.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dev": "node --watch src/index.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

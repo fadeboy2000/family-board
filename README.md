@@ -1,0 +1,39 @@
+# 家庭看板＋相簿螢幕保護（family-board）
+
+把客廳電視（小米盒子5）變成家人的看板與儀式舞台：閒置時播放 NAS 相簿與「那年今日」，
+爸媽從 LINE 留言上看板，並能排程「驚喜時刻」—— 一段由照片、家人的話與真人錄音組成的全螢幕短片。
+
+設計文件：家庭看板＋相簿螢幕保護 提案（Claude 文件，含「這個軟體最主要目標」「提案」「功能與操作盤點」三個分頁）。
+
+## 組成
+
+| 資料夾 | 內容 | 跑在哪裡 |
+| --- | --- | --- |
+| `server/` | Node.js 後端：LINE webhook、相簿索引、驚喜排程、看板 API（SSE 即時更新） | DS1821+ Docker |
+| `board/` | 看板與驚喜播放的網頁（電視上看到的畫面） | 由 `server` 提供 |
+| `tv-app/` | Android TV App：螢幕保護程式（DreamService）、全螢幕 WebView、驚喜倒數 | 小米盒子5 |
+| `docker-compose.yml` | 後端＋Cloudflare Tunnel | DS1821+ |
+
+## 第一版功能
+
+- 照片輪播＋那年今日、時鐘與天氣、全螢幕相簿模式（遙控器上下鍵切換）
+- LINE 留言（文字、照片、貼圖）與置頂；LINE「收回」或「撤回」按鈕同步撤下
+- 「#不要這張」：回傳最近 5 張縮圖，點選要移出輪播的那張
+- 驚喜時刻：LINE 一步步設定、逐頁提醒錄音、聲音庫重複使用、到點 10 秒倒數、預告等 OK 最多 2 小時
+- 資料存成「儀式模板」，之後的節日活動都建立在它上面
+
+## 快速開始（開發）
+
+```bash
+cd server
+npm install
+cp ../.env.example .env   # 至少填 BOARD_TOKEN；不填 LINE 也能用假資料開看板
+npm run dev               # http://localhost:8080/board/
+npm test
+```
+
+正式部署到 NAS、申請 LINE 官方帳號、安裝 APK 的步驟見 [docs/setup.md](docs/setup.md)。
+
+## APK
+
+每次推送到 GitHub，Actions 會自動建置 `tv-app` 並把 APK 放在該次執行的 Artifacts。

@@ -1,0 +1,27 @@
+services:
+  board:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    container_name: family-board
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      - DATA_DIR=/data
+    ports:
+      - "8080:8080"          # 區網內電視連這個埠
+    volumes:
+      - ./data:/data
+      # 相簿資料夾（PHOTO_SOURCE=local 時使用；用 synology 時可拿掉）
+      - /volume1/photo:/photos:ro
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: family-board-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+    # Tunnel 在 Cloudflare 後台只放行 /line/webhook 與 /m/*（手機預覽頁）指到 http://board:8080
+    depends_on:
+      - board
