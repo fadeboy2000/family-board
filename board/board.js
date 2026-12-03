@@ -1,6 +1,9 @@
 /* 家庭看板：照片輪播、留言、天氣、遙控器操作 */
 (function () {
   const { api, tick, personColor, esc, tvApp } = window.Board;
+  // 在 App 的常駐看板裡，倒數由 App 原生處理（可蓋在其他 App 上）；
+  // 瀏覽器或螢幕保護（Dream）裡，由網頁自己倒數並播放
+  const handleSurpriseHere = !tvApp || (window.Android.isDream && window.Android.isDream());
   const tv = document.getElementById('tv');
   const stage = document.getElementById('stage');
   const PHOTO_MS = 10000;
@@ -151,7 +154,7 @@
     hint.hidden = !(w && w.hint);
     if (w && w.hint) hint.textContent = w.hint;
 
-    if (s.surprise && !tvApp) startCountdown(s.surprise);
+    if (s.surprise && handleSurpriseHere) startCountdown(s.surprise);
   }
 
   // ---------- 即時更新 ----------
@@ -159,7 +162,7 @@
     const es = new EventSource(window.Board.withToken('/api/events'));
     es.addEventListener('messages', refresh);
     es.addEventListener('surprise', (e) => {
-      if (!tvApp) startCountdown(JSON.parse(e.data));
+      if (handleSurpriseHere) startCountdown(JSON.parse(e.data));
     });
     es.addEventListener('surprise_clear', () => stopCountdown());
     es.onerror = () => {
@@ -168,7 +171,7 @@
     };
   }
 
-  // 瀏覽器開發用的倒數；電視上由 App 原生倒數（可蓋在其他 App 上）
+  // 網頁內倒數（瀏覽器與螢幕保護）
   let cd = null;
   function startCountdown(s) {
     if (cd) return;
@@ -222,6 +225,11 @@
 
   // App 的返回鍵：看板上返回＝離開（交給 App 關閉），回傳 false
   window.onTvBack = () => {
+    if (cd) {
+      api(`/api/surprise/${cd.id}/snooze`, { method: 'POST' });
+      stopCountdown();
+      return true;
+    }
     if (paused) {
       paused = false;
       tv.classList.remove('pause');

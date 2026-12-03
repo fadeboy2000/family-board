@@ -1,0 +1,59 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  server:
+    name: 後端測試
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  apk:
+    name: 建置 TV App（APK）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tv-app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew && ./gradlew --no-daemon assembleDebug
+      - name: 重新命名 APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk family-board-${{ github.run_number }}.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: family-board-apk
+          path: tv-app/family-board-*.apk
+      # main 分支：更新「最新 APK」發行版，手機或盒子可以直接下載
+      - name: 更新最新 APK 發行版
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp family-board-${{ github.run_number }}.apk family-board.apk
+          gh release view latest-apk >/dev/null 2>&1 || \
+            gh release create latest-apk --title "最新 APK" --notes "每次推送到 main 自動更新。下載 family-board.apk 安裝到小米盒子。" --prerelease
+          gh release upload latest-apk family-board.apk --clobber
+          gh release edit latest-apk --notes "建置 #${{ github.run_number }}（${{ github.sha }}）。下載 family-board.apk 安裝到小米盒子。"
