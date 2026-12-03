@@ -34,8 +34,9 @@ openssl rand -hex 24
 
    相簿先用 `local`（直接讀資料夾），驗證階段再換成 Synology Photos。
 3. 打開 `docker-compose.yml`，確認 `/volume1/photo:/photos:ro` 左邊是你放照片的資料夾，不是的話改成正確路徑，例如 `/volume1/homes/Mina/Photos`。
-4. Container Manager → 專案 → 新增 → 路徑選 `/docker/family-board` → 使用現有的 docker-compose.yml → 建置並啟動。
-5. 在區網內用電腦開 `http://NAS的IP:8088/board/?token=你的BOARD_TOKEN`，看得到照片就成功。
+4. 確認 `docker/family-board` 裡有一個 `data` 資料夾（沒有就在 File Station 新增，Synology 不會自動建立）。
+5. Container Manager → 專案 → 新增 → 路徑選 `/docker/family-board` → 使用現有的 docker-compose.yml → 建置並啟動。
+6. 在區網內用電腦開 `http://NAS的IP:8088/board/?token=你的BOARD_TOKEN`，看得到照片就成功。
 
 後端開兩個埠：
 
