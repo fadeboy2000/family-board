@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>驚喜時刻</title>
+<link rel="stylesheet" href="surprise.css">
+</head>
+<body>
+<div class="tv" id="tv">
+  <div class="bgph" id="bg"></div>
+  <canvas class="fx" id="fx" width="1920" height="1080"></canvas>
+  <div class="scene" id="scene"></div>
+  <div class="keys" id="keys">OK 暫停・左右換頁・返回兩次跳過</div>
+  <div class="toast" id="toast" hidden></div>
+  <div class="prog" id="prog"></div>
+</div>
+<audio id="voice" preload="auto"></audio>
+<script src="common.js"></script>
+<script src="surprise.js"></script>
+</body>
+</html>

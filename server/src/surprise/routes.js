@@ -37,7 +37,7 @@ export function surpriseRouter(ctx) {
  */
 export function mobileRouter(ctx) {
   const { engine, store, media, photos, config } = ctx;
-  const r = express.Router();
+  const r = express.Router({ strict: true }); // 區分 /m/<碼> 與 /m/<碼>/
 
   const ritualFor = (req, res, next) => {
     const rit = store.byPreviewToken(req.params.t);

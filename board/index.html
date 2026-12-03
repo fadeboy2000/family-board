@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920,initial-scale=1">
+<title>家庭看板</title>
+<link rel="stylesheet" href="board.css">
+</head>
+<body>
+<div class="tv" id="tv">
+  <div class="stage" id="stage"></div>
+
+  <div class="cap" id="cap" hidden>
+    <span class="tag"><i></i><span id="capTag"></span></span>
+    <p id="capSub"></p>
+  </div>
+
+  <div class="mini"><div class="time" data-clock></div></div>
+  <div class="toast" id="toast"></div>
+
+  <aside class="panel" id="panel">
+    <div class="clock">
+      <div><div class="time" data-clock></div><div class="date" id="date"></div></div>
+      <div class="wx" id="wx" hidden><div class="t" id="wxT"></div><div class="d" id="wxD"></div></div>
+    </div>
+    <div class="hint" id="wxHint" hidden></div>
+
+    <section class="sec msgs">
+      <h3>家庭留言板 <em>LINE</em></h3>
+      <div id="pins"></div>
+      <div id="msgs" class="list"></div>
+      <div id="empty" class="empty" hidden>在 LINE 傳訊息給家庭小幫手，就會出現在這裡</div>
+    </section>
+  </aside>
+
+  <div class="paused" id="paused" hidden>
+    <div class="pinfo" id="pinfo"></div>
+  </div>
+
+  <div class="keyhint" id="keyhint">左右換照片・上下切換相簿・返回離開</div>
+
+  <!-- 瀏覽器開發用：電視上由 App 原生倒數 -->
+  <div class="countdown" id="countdown" hidden>
+    <div class="cd-box"><b id="cdN">10</b><div><div class="cd-t">驚喜即將開始</div><div class="cd-k">OK 立即播放・返回 延後 10 分鐘</div></div></div>
+  </div>
+</div>
+<script src="common.js"></script>
+<script src="board.js"></script>
+</body>
+</html>
