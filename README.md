@@ -27,7 +27,7 @@
 ```bash
 cd server
 npm install
-cp ../.env.example .env   # 至少填 BOARD_TOKEN；不填 LINE 也能用假資料開看板
+cp ../config.env.example ../config.env   # 至少填 BOARD_TOKEN；不填 LINE 也能開看板
 npm run dev               # http://localhost:8080/board/
 npm test
 ```

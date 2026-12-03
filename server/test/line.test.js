@@ -164,7 +164,7 @@ test('邀請另一半寫一頁：推播給老婆，她的回覆成為一頁，�
   await say(MINA, '#驚喜');
   await say(MINA, '表揚');
   await say(MINA, '哥哥');
-  await say(MINA, '今晚 8 點');
+  await say(MINA, '3 小時後');
   await say(MINA, '都不用');
   await say(MINA, { postback: 'f=skip' }); // 預告不錄
   await say(MINA, { postback: 'f=skip' }); // 標題不錄
@@ -184,6 +184,15 @@ test('邀請另一半寫一頁：推播給老婆，她的回覆成為一頁，�
   const r = ctx.store.ritual(ctx.sessions.get(MINA).ritualId);
   const words = ctx.store.pages(r.id).filter((p) => p.kind === 'words');
   assert.deepEqual(words.map((w) => w.text).sort(), ['我也覺得你很棒', '哥哥你好棒'].sort());
+});
+
+test('今天已經過了的時間會提示改說明天', async () => {
+  const { say, last } = setup();
+  await say(MINA, '#驚喜');
+  await say(MINA, '生日');
+  await say(MINA, '老婆');
+  await say(MINA, '今天 00:01');
+  assert.match(last().text, /今天已經過了/);
 });
 
 test('#看板 列出自己的留言與驚喜，可撤回與取消', async () => {

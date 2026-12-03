@@ -5,7 +5,7 @@ services:
       dockerfile: server/Dockerfile
     container_name: family-board
     restart: unless-stopped
-    env_file: .env
+    env_file: config.env   # 設定檔（由 config.env.example 複製改名）
     environment:
       - DATA_DIR=/data
     ports:
@@ -25,7 +25,6 @@ services:
     container_name: family-board-tunnel
     restart: unless-stopped
     command: tunnel --no-autoupdate run
-    environment:
-      - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+    env_file: config.env   # 讀 TUNNEL_TOKEN
     depends_on:
       - board

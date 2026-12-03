@@ -20,12 +20,12 @@
 openssl rand -hex 24
 ```
 
-印出的 48 個英數字就是 `BOARD_TOKEN`，之後裝 APK 也會用到。這串和後面所有金鑰都只填在 NAS 的 `.env`，不要貼到聊天室。`.env` 不會上傳到 GitHub。
+印出的 48 個英數字就是 `BOARD_TOKEN`，之後裝 APK 也會用到。這串和後面所有金鑰都只填在 NAS 的 `config.env`，不要貼到聊天室。`config.env` 不會上傳到 GitHub。
 
 ## 2. NAS 後端（DS1821+ Container Manager）
 
 1. 在 File Station 建資料夾 `/docker/family-board`，把這個 repo 放進去（GitHub 頁面 → Code → Download ZIP，解壓後上傳）。
-2. 複製 `.env.example`，改名為 `.env`（可在 Mac 改好再上傳，或在 NAS 安裝「Text Editor」套件直接改）。先填這幾項，其他之後再補：
+2. 複製 `config.env.example`，改名為 `config.env`（可在 Mac 用「文字編輯」改好再上傳）。先填這幾項，其他之後再補：
 
    ```
    BOARD_TOKEN=第 1 步產生的那串
@@ -101,7 +101,7 @@ LINE 收到訊息後要能從網路連到你家，手機預覽與聲音庫頁也
 - `https://你的對外網址/healthz` → 顯示 `{"ok":true}`，代表外面連得進來。
 - `https://你的對外網址/board/` → 顯示 `Not Found`，代表看板不會被外人看到。
 
-### 3-5. 填進 `.env`
+### 3-5. 填進 `config.env`
 
 ```
 PUBLIC_BASE_URL=https://family-nas.tail1234.ts.net
@@ -144,7 +144,7 @@ manager.line.biz → 設定 → 回應設定：
 
 ### 4-5. 填金鑰、驗證、取得家人 ID
 
-1. `.env` 補上：
+1. `config.env` 補上：
 
    ```
    LINE_CHANNEL_SECRET=4-2 的 Channel secret
@@ -154,7 +154,7 @@ manager.line.biz → 設定 → 回應設定：
    在 Container Manager 停止專案再啟動。
 2. 回 LINE Developers 的 Messaging API 分頁，Webhook URL 旁按 **Verify**，出現 **Success** 就代表 LINE 連得到家裡。
 3. 用同一頁的 QR code 加小幫手好友，你和老婆都要加。加好友時它會回一串 `U` 開頭的 ID（或傳「#我是誰」）。
-4. 填進 `.env`，再重新啟動一次：
+4. 填進 `config.env`，再重新啟動一次：
 
    ```
    LINE_FAMILY=Mina:U你的ID,老婆:U老婆的ID
@@ -190,7 +190,7 @@ CWA_LOCATION=臺北市
 
 ## 6. 之後：換成 Synology Photos
 
-驗證 API 後，在 DSM 建一個只有 Photos 讀取權的帳號，`.env` 改成：
+驗證 API 後，在 DSM 建一個只有 Photos 讀取權的帳號，`config.env` 改成：
 
 ```
 PHOTO_SOURCE=synology
@@ -236,7 +236,7 @@ adb shell appops set tw.family.board SYSTEM_ALERT_WINDOW allow
 
 想要 `board.你的網域` 這種網址時：
 
-1. 在 Cloudflare 買網域（約 US$10／年）→ Networking → Tunnels（或 Zero Trust → Networks → Connectors）→ 建立 Tunnel，複製 token 填進 `.env` 的 `TUNNEL_TOKEN`。
+1. 在 Cloudflare 買網域（約 US$10／年）→ Networking → Tunnels（或 Zero Trust → Networks → Connectors）→ 建立 Tunnel，複製 token 填進 `config.env` 的 `TUNNEL_TOKEN`。
 2. Route／Public hostname：`board.你的網域` → `http://board:8081`。
 3. 刪掉 `docker-compose.yml` 裡 tunnel 服務的 `profiles` 兩行，重新建置專案。
 4. `PUBLIC_BASE_URL` 與 LINE Webhook URL 改成新網址；Tailscale 那邊用 SSH 執行 `sudo tailscale funnel reset` 關掉 Funnel。

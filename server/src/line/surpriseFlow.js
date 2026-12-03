@@ -76,7 +76,10 @@ export class SurpriseFlow {
       }
       case 'when': {
         const at = parseWhen(t);
-        if (!at) return this.#prompt(user, s, '看不太懂這個時間，');
+        if (!at) {
+          const past = /^(今天|今晚|今日)/.test(t) && parseWhen(t.replace(/^(今天|今日)/, '明天').replace(/^今晚/, '明晚'));
+          return this.#prompt(user, s, past ? '這個時間今天已經過了，可以改說「明天…」或「2 小時後」。' : '看不太懂這個時間，');
+        }
         this.store.setWhen(s.ritualId, at);
         s.step = 'children';
         s.children = [];

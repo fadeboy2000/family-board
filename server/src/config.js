@@ -5,9 +5,13 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const serverRoot = path.resolve(here, '..');
 
-// 開發時讀 server/.env；Docker 內由 env_file 提供
-const envFile = path.join(serverRoot, '.env');
-if (fs.existsSync(envFile)) process.loadEnvFile(envFile);
+// 開發時讀專案根目錄的 config.env（或 server/.env）；Docker 內由 env_file 提供
+for (const f of [path.join(serverRoot, '..', 'config.env'), path.join(serverRoot, '.env')]) {
+  if (fs.existsSync(f)) {
+    process.loadEnvFile(f);
+    break;
+  }
+}
 
 const list = (v) => (v || '').split(',').map((s) => s.trim()).filter(Boolean);
 
