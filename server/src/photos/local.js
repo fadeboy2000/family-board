@@ -48,7 +48,8 @@ export class LocalSource {
             continue;
           }
           const rel = path.relative(root, full).split(path.sep).join('/');
-          const takenAt = (heic ? readHeicTakenAt(full) : readTakenAt(full)) ?? fs.statSync(full).mtimeMs;
+          const known = self.known?.get(rel);
+          const takenAt = known ?? ((heic ? readHeicTakenAt(full) : readTakenAt(full)) ?? fs.statSync(full).mtimeMs);
           yield { ref: rel, takenAt, place: null, people: [], album: rel.split('/')[0] };
         }
       }

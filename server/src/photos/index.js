@@ -13,8 +13,8 @@ export function setupPhotos(ctx) {
   const photos = new PhotoService(db, source);
   ctx.photos = photos;
 
-  // 啟動時同步一次，之後每天凌晨 3 點同步
-  photos.sync().catch((err) => console.warn('[photos] 同步失敗：', err.message));
+  // 網頁服務先起來，5 秒後才開始同步；之後每天凌晨 3 點同步
+  setTimeout(() => photos.sync().catch((err) => console.warn('[photos] 同步失敗：', err.message)), 5000);
   let lastDay = null;
   const timer = setInterval(() => {
     const t = tzParts(Date.now());

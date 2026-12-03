@@ -24,28 +24,54 @@ export class PhotoService {
 
   async #sync() {
     const started = Date.now();
+    console.log(`[photos] 開始建立相簿索引（${this.source.name}）…`);
     const upsert = this.db.prepare(`
       INSERT INTO photos (id, source, ref, cache_key, taken_at, month_day, place, people, album, seen_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET cache_key = excluded.cache_key, taken_at = excluded.taken_at,
         month_day = excluded.month_day, place = excluded.place, people = excluded.people,
         album = excluded.album, seen_at = excluded.seen_at`);
+    // 已經索引過的照片不必再讀一次拍攝時間（重新啟動與每晚同步會快很多）
+    this.source.known = new Map(
+      this.db
+        .prepare('SELECT ref, taken_at FROM photos WHERE source = ?')
+        .all(this.source.name)
+        .map((r) => [r.ref, r.taken_at]),
+    );
     let n = 0;
-    for await (const p of this.source.list()) {
-      const id = `${this.source.name}:${p.ref}`;
-      upsert.run(
-        id,
-        this.source.name,
-        p.ref,
-        p.cacheKey ?? null,
-        p.takenAt ?? null,
-        p.takenAt ? monthDay(p.takenAt) : null,
-        p.place ?? null,
-        JSON.stringify(p.people || []),
-        p.album ?? null,
-        started,
-      );
-      n++;
+    this.db.exec('BEGIN');
+    try {
+      for await (const p of this.source.list()) {
+        const id = `${this.source.name}:${p.ref}`;
+        upsert.run(
+          id,
+          this.source.name,
+          p.ref,
+          p.cacheKey ?? null,
+          p.takenAt ?? null,
+          p.takenAt ? monthDay(p.takenAt) : null,
+          p.place ?? null,
+          JSON.stringify(p.people || []),
+          p.album ?? null,
+          started,
+        );
+        n++;
+        // 每 50 張：寫入資料庫並讓出時間，讓看板網頁在建索引時也能正常回應
+        if (n % 50 === 0) {
+          this.db.exec('COMMIT');
+          await new Promise((r) => setImmediate(r));
+          this.db.exec('BEGIN');
+        }
+        if (n % 500 === 0) console.log(`[photos] 已索引 ${n} 張…`);
+      }
+      this.db.exec('COMMIT');
+    } catch (err) {
+      try {
+        this.db.exec('ROLLBACK');
+      } catch {}
+      throw err;
+    } finally {
+      this.source.known = null;
     }
     // 來源已經沒有的照片從索引移除（但保留 excluded 標記的紀錄）
     this.db.prepare('DELETE FROM photos WHERE source = ? AND seen_at < ? AND excluded = 0').run(this.source.name, started);

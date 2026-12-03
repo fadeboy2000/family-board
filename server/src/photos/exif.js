@@ -66,13 +66,13 @@ function parseTiff(t) {
 
 /**
  * HEIC（iPhone）的拍攝時間：EXIF 區塊包在 HEIF 容器裡，
- * 在檔案前 1MB 找「Exif\0\0」後的 TIFF 資料來解析；找不到回傳 null。
+ * 在檔案前 256KB 找「Exif\0\0」後的 TIFF 資料來解析；找不到回傳 null。
  */
 export function readHeicTakenAt(file) {
   let fd;
   try {
     fd = fs.openSync(file, 'r');
-    const buf = Buffer.alloc(1024 * 1024);
+    const buf = Buffer.alloc(256 * 1024); // iPhone 的 EXIF 通常在檔案前段
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
     const b = buf.subarray(0, n);
     let i = b.indexOf('Exif\0\0', 0, 'latin1');
