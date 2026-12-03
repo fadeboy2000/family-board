@@ -63,3 +63,29 @@ function parseTiff(t) {
   if (!m) return null;
   return Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 8, +m[5]);
 }
+
+/**
+ * HEIC（iPhone）的拍攝時間：EXIF 區塊包在 HEIF 容器裡，
+ * 在檔案前 1MB 找「Exif\0\0」後的 TIFF 資料來解析；找不到回傳 null。
+ */
+export function readHeicTakenAt(file) {
+  let fd;
+  try {
+    fd = fs.openSync(file, 'r');
+    const buf = Buffer.alloc(1024 * 1024);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    const b = buf.subarray(0, n);
+    let i = b.indexOf('Exif\0\0', 0, 'latin1');
+    while (i >= 0) {
+      const t = b.subarray(i + 6);
+      const head = t.toString('latin1', 0, 4);
+      if (head === 'MM\0*' || head === 'II*\0') return parseTiff(t);
+      i = b.indexOf('Exif\0\0', i + 1, 'latin1');
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
