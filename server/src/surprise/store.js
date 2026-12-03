@@ -44,8 +44,8 @@ export class SurpriseStore {
     return this.db.prepare('SELECT * FROM ritual_pages WHERE id = ?').get(pageId);
   }
 
-  /** 在「你的話」之後、「錄音或影片」之前加一頁孩子的話 */
-  addChildPage(ritualId, childName) {
+  /** 在「錄音或影片」之前加一頁（孩子的話、另一半的話） */
+  addPageBeforeMedia(ritualId, kind, speaker) {
     const media = this.db.prepare("SELECT ord FROM ritual_pages WHERE ritual_id = ? AND kind = 'media'").get(ritualId);
     const before = media ? media.ord : 1000;
     const last = this.db
@@ -53,13 +53,26 @@ export class SurpriseStore {
       .get(ritualId, before).o;
     const ord = (last + before) / 2;
     const r = this.db
-      .prepare("INSERT INTO ritual_pages (ritual_id, ord, kind, speaker) VALUES (?, ?, 'child', ?)")
-      .run(ritualId, ord, childName);
+      .prepare('INSERT INTO ritual_pages (ritual_id, ord, kind, speaker) VALUES (?, ?, ?, ?)')
+      .run(ritualId, ord, kind, speaker);
     return Number(r.lastInsertRowid);
   }
 
+  /** 在「你的話」之後、「錄音或影片」之前加一頁孩子的話 */
+  addChildPage(ritualId, childName) {
+    return this.addPageBeforeMedia(ritualId, 'child', childName);
+  }
+
+  /** 下一個還沒處理的頁；status = pending 或 later（稍後再錄），可排除已看過的頁 */
+  nextOpenPage(ritualId, status = 'pending', excludeIds = []) {
+    const ex = excludeIds.length ? `AND id NOT IN (${excludeIds.map(() => '?').join(',')})` : '';
+    return this.db
+      .prepare(`SELECT * FROM ritual_pages WHERE ritual_id = ? AND status = ? ${ex} ORDER BY ord LIMIT 1`)
+      .get(ritualId, status, ...excludeIds);
+  }
+
   updatePage(pageId, fields) {
-    const allowed = ['text', 'speaker', 'voice_clip_id', 'media', 'status'];
+    const allowed = ['text', 'speaker', 'recorder', 'voice_clip_id', 'media', 'status'];
     const keys = Object.keys(fields).filter((k) => allowed.includes(k));
     if (!keys.length) return;
     this.db

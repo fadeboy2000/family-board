@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS ritual_pages (
   kind TEXT NOT NULL,            -- preview | title | montage | words | child | media | ending
   text TEXT,
   speaker TEXT,
+  recorder TEXT,                 -- 實際錄音的人（孩子那頁可能由爸媽代念）
   voice_clip_id INTEGER,
   media TEXT,                    -- JSON 陣列：照片 ID 或檔名
   status TEXT NOT NULL DEFAULT 'pending'  -- pending | later | done | skipped

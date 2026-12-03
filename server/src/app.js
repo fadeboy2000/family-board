@@ -19,6 +19,7 @@ export function createApp(ctx) {
     app.post('/line/webhook', express.raw({ type: '*/*', limit: '2mb' }), ctx.lineWebhook);
   }
 
+  if (ctx.publicRouter) app.use('/m/x', ctx.publicRouter);
   if (ctx.mobileRouter) app.use('/m', ctx.mobileRouter);
 
   app.use(express.json({ limit: '1mb' }));
