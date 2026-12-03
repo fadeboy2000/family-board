@@ -12,7 +12,7 @@
 | `server/` | Node.js 後端：LINE webhook、相簿索引、驚喜排程、看板 API（SSE 即時更新） | DS1821+ Docker |
 | `board/` | 看板與驚喜播放的網頁（電視上看到的畫面） | 由 `server` 提供 |
 | `tv-app/` | Android TV App：螢幕保護程式（DreamService）、全螢幕 WebView、驚喜倒數 | 小米盒子5 |
-| `docker-compose.yml` | 後端＋Cloudflare Tunnel | DS1821+ |
+| `docker-compose.yml` | 後端（區網埠 8080、對外專用埠 8081）；對外由 NAS 上的 Tailscale Funnel 接 8081 | DS1821+ |
 
 ## 第一版功能
 
@@ -32,7 +32,7 @@ npm run dev               # http://localhost:8080/board/
 npm test
 ```
 
-正式部署到 NAS、申請 LINE 官方帳號、安裝 APK 的步驟見 [docs/setup.md](docs/setup.md)。
+正式部署到 NAS、開 Tailscale Funnel、申請 LINE 官方帳號、安裝 APK 的步驟見 [docs/setup.md](docs/setup.md)。
 
 ## APK
 
