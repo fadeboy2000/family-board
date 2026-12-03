@@ -35,16 +35,16 @@ openssl rand -hex 24
    相簿先用 `local`（直接讀資料夾），驗證階段再換成 Synology Photos。
 3. 打開 `docker-compose.yml`，確認 `/volume1/photo:/photos:ro` 左邊是你放照片的資料夾，不是的話改成正確路徑，例如 `/volume1/homes/Mina/Photos`。
 4. Container Manager → 專案 → 新增 → 路徑選 `/docker/family-board` → 使用現有的 docker-compose.yml → 建置並啟動。
-5. 在區網內用電腦開 `http://NAS的IP:8080/board/?token=你的BOARD_TOKEN`，看得到照片就成功。
+5. 在區網內用電腦開 `http://NAS的IP:8088/board/?token=你的BOARD_TOKEN`，看得到照片就成功。
 
 後端開兩個埠：
 
 | 埠 | 給誰 | 內容 |
 | --- | --- | --- |
-| 8080 | 家裡區網（電視、電腦） | 看板、照片、所有 API（要 BOARD_TOKEN） |
-| 8081 | 只給 NAS 上的 Tailscale | 只有 LINE webhook、手機預覽、聲音庫頁；其他網址一律 404 |
+| 8088 | 家裡區網（電視、電腦） | 看板、照片、所有 API（要 BOARD_TOKEN） |
+| 8089 | 只給 NAS 上的 Tailscale | 只有 LINE webhook、手機預覽、聲音庫頁；其他網址一律 404 |
 
-8081 綁在 NAS 的 127.0.0.1，家裡其他設備也連不到，只有 Tailscale Funnel 會把它開到網路上。
+8089 綁在 NAS 的 127.0.0.1，家裡其他設備也連不到，只有 Tailscale Funnel 會把它開到網路上。
 
 ## 3. 對外連線：Tailscale Funnel（免費，不用網域、不用開 port）
 
@@ -77,7 +77,7 @@ LINE 收到訊息後要能從網路連到你家，手機預覽與聲音庫頁也
 3. 連上後輸入：
 
    ```bash
-   sudo tailscale funnel --bg 8081
+   sudo tailscale funnel --bg 8089
    ```
 
    再輸入一次 DSM 密碼。
@@ -87,7 +87,7 @@ LINE 收到訊息後要能從網路連到你家，手機預覽與聲音庫頁也
      ```
      Available on the internet:
      https://family-nas.tail1234.ts.net/
-     |-- proxy http://127.0.0.1:8081
+     |-- proxy http://127.0.0.1:8089
      ```
 
    那個 `https://...ts.net` 就是你的**對外網址**，複製起來。
@@ -212,7 +212,7 @@ adb connect 盒子IP:5555
 adb install -r family-board.apk
 
 # 一次設定好 NAS 網址與密碼（免在電視上打字）
-adb shell am start -n tw.family.board/.MainActivity --es url http://NAS的IP:8080 --es token 你的BOARD_TOKEN
+adb shell am start -n tw.family.board/.MainActivity --es url http://NAS的IP:8088 --es token 你的BOARD_TOKEN
 
 # 指定為系統螢幕保護（設定選單看不到第三方螢幕保護時）
 adb shell settings put secure screensaver_components tw.family.board/.BoardDreamService

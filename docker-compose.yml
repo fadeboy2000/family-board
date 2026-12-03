@@ -9,8 +9,9 @@ services:
     environment:
       - DATA_DIR=/data
     ports:
-      - "8080:8080"            # 區網：電視與看板連這個埠
-      - "127.0.0.1:8081:8081"  # 對外專用：只給 Tailscale Funnel 接（區網其他設備也連不到）
+      # 左邊是 NAS 上的埠（8080 常被 Synology 其他服務佔用，所以用 8088／8089）
+      - "8088:8080"            # 區網：電視與看板連 http://NAS的IP:8088
+      - "127.0.0.1:8089:8081"  # 對外專用：只給 Tailscale Funnel 接（區網其他設備也連不到）
     volumes:
       - ./data:/data
       # 相簿資料夾（PHOTO_SOURCE=local 時使用；改成你放照片的位置，用 synology 時可拿掉）
