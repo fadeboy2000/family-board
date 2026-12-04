@@ -6,6 +6,7 @@
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; cursor: none; }
+.frame { position: fixed; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; background: #000; } /* 不讓 1920 寬的畫面把頁面撐寬（電視與手機瀏覽器會這樣） */
 .tv { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; background: var(--ink); color: var(--fg); font-family: var(--f-body); overflow: hidden; }
 [hidden] { display: none !important; }
 

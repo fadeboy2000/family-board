@@ -9,9 +9,12 @@
   const PHOTO_MS = 10000;
 
   // 1920×1080 舞台縮放到實際螢幕
+  // 依外框（等於實際螢幕）大小縮放 1920×1080 的畫面
+  const frame = document.getElementById('frame');
   function fit() {
-    const k = Math.min(innerWidth / 1920, innerHeight / 1080);
-    tv.style.transform = `translate(${(innerWidth - 1920 * k) / 2}px, ${(innerHeight - 1080 * k) / 2}px) scale(${k})`;
+    const w = frame.clientWidth, h = frame.clientHeight;
+    const k = Math.min(w / 1920, h / 1080);
+    tv.style.transform = `translate(${(w - 1920 * k) / 2}px, ${(h - 1080 * k) / 2}px) scale(${k})`;
   }
   addEventListener('resize', fit);
   fit();
