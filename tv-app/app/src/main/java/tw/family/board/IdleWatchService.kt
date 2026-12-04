@@ -55,19 +55,29 @@ class IdleWatchService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
-    private fun check() {
-        if (!Prefs.isConfigured(this)) return
-        val idleMs = SystemClock.elapsedRealtime() - lastInput
-        if (idleMs < IdleRules.idleMinutes(this) * 60_000L) return
-        if (IdleRules.isQuietNow(this)) return
-        if (foregroundPackage == packageName) return // 看板或驚喜已經在前景
-        if (BoardDreamService.active || SurpriseActivity.active || CountdownActivity.active) return
-        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (!power.isInteractive) return // 螢幕已關或休眠中
-        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        if (audio.isMusicActive) return // 正在看影片或聽音樂，不打斷
+    private var lastReason = ""
 
-        Log.i(TAG, "閒置 ${idleMs / 60000} 分鐘，打開看板")
+    /** 被擋下的原因有變才記一筆，方便用 adb logcat -s IdleWatch 查 */
+    private fun skip(reason: String) {
+        if (reason != lastReason) Log.i(TAG, "未打開看板：$reason")
+        lastReason = reason
+    }
+
+    private fun check() {
+        if (!Prefs.isConfigured(this)) return skip("尚未設定 NAS 網址")
+        val idleMs = SystemClock.elapsedRealtime() - lastInput
+        val needMs = IdleRules.idleMinutes(this) * 60_000L
+        if (idleMs < needMs) return skip("閒置 ${idleMs / 1000} 秒，未滿 ${needMs / 1000} 秒")
+        if (IdleRules.isQuietNow(this)) return skip("安靜時段 ${IdleRules.quietHours(this)}")
+        if (foregroundPackage == packageName) return skip("看板已在前景")
+        if (BoardDreamService.active || SurpriseActivity.active || CountdownActivity.active) return skip("驚喜或螢幕保護進行中")
+        val power = getSystemService(Context.POWER_SERVICE) as PowerManager
+        if (!power.isInteractive) return skip("螢幕已關或休眠中")
+        val audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (audio.isMusicActive) return skip("有聲音在播放（前景：$foregroundPackage）")
+
+        Log.i(TAG, "閒置 ${idleMs / 60000} 分鐘，打開看板（前景原本是 $foregroundPackage）")
+        lastReason = ""
         lastInput = SystemClock.elapsedRealtime() // 避免重複觸發
         startActivity(
             Intent(this, BoardActivity::class.java)
