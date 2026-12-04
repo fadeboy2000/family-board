@@ -30,13 +30,15 @@ export class SurpriseFlow {
   start(user) {
     const s = this.active(user.id);
     if (s) return this.#prompt(user, s, '接著剛才的地方：');
-    const open = this.store
-      .upcomingFor(user.id)
-      .filter((r) => this.store.pages(r.id).some((p) => p.status === 'later' || p.status === 'pending'));
-    if (open.length) {
+    const upcoming = this.store.upcomingFor(user.id);
+    if (upcoming.length) {
+      const lines = upcoming.slice(0, 5).map((r) => {
+        const later = this.store.pages(r.id).filter((p) => p.status === 'later').length;
+        return `・${r.protagonist}的驚喜（${formatTime(r.scheduled_at)}）${later ? `，還有 ${later} 頁稍後再錄` : ''}`;
+      });
       return [
-        text('有還沒錄完的驚喜，要繼續錄嗎？', [
-          ...open.slice(0, 5).map((r) => ({ label: `繼續 ${r.protagonist}的驚喜`, data: `f=resume&id=${r.id}` })),
+        text(`已經排好的驚喜：\n${lines.join('\n')}\n要修改哪一個，還是準備新的？`, [
+          ...upcoming.slice(0, 5).map((r) => ({ label: `修改${r.protagonist}的驚喜`, data: `f=edit&id=${r.id}` })),
           { label: '新的驚喜', data: 'f=fresh' },
         ]),
       ];
@@ -81,6 +83,7 @@ export class SurpriseFlow {
           return this.#prompt(user, s, past ? '這個時間今天已經過了，可以改說「明天…」或「2 小時後」。' : '看不太懂這個時間，');
         }
         this.store.setWhen(s.ritualId, at);
+        if (s.inReview) return this.#review(user, s, `好的，改成 ${formatTime(at)} 播放。`);
         s.step = 'children';
         s.children = [];
         return this.#save(user, s, `好的，${formatTime(at)} 播放。`);
@@ -92,6 +95,11 @@ export class SurpriseFlow {
           this.store.addChildPage(s.ritualId, t);
         }
         return this.#save(user, s, `已加入：${s.children.join('、') || '（還沒有）'}`);
+      }
+      case 'text_confirm': {
+        // 預告、標題、結尾：打字就換掉畫面文字
+        this.store.updatePage(s.pageId, { text: t });
+        return this.#save(user, s, '已改好。');
       }
       case 'words_text': {
         const page = this.store.page(s.pageId);
@@ -121,11 +129,13 @@ export class SurpriseFlow {
 
   async onPostback(user, p) {
     if (p.f === 'fresh') return this.#fresh(user);
-    if (p.f === 'resume') {
+    if (p.f === 'edit' || p.f === 'resume') {
       const r = this.store.ritual(Number(p.id));
-      if (!r || r.owner_id !== user.id) return [text('找不到這份驚喜。')];
-      const s = { flow: 'surprise', ritualId: r.id, templateKey: r.template_key, step: 'pages', resume: true };
-      return this.#advance(user, s);
+      if (!r || r.owner_id !== user.id || !['draft', 'scheduled', 'due', 'waiting_tv'].includes(r.status)) {
+        return [text('找不到這份驚喜，或它已經播過了。')];
+      }
+      const s = { flow: 'surprise', ritualId: r.id, templateKey: r.template_key };
+      return this.#review(user, s);
     }
     if (p.f === 'invite') return this.#invite(user);
 
@@ -134,15 +144,61 @@ export class SurpriseFlow {
     const page = s.pageId ? this.store.page(s.pageId) : null;
 
     switch (p.f) {
-      case 'clip':
-        this.store.updatePage(s.pageId, { voice_clip_id: Number(p.id), status: 'done' });
-        return this.#advance(user, s, '好，用這段。');
+      case 'clip': {
+        // 畫面文字跟著錄音的台詞走，避免念的跟顯示的不一樣
+        const clip = this.store.clip(Number(p.id));
+        if (!clip) return this.#prompt(user, s, '找不到這段錄音。');
+        const fields = { voice_clip_id: clip.id, status: 'done' };
+        let lead = `好，用${clip.speaker}的錄音。`;
+        if (clip.script && clip.script !== page.text) {
+          fields.text = clip.script;
+          lead += `\n畫面文字也改成錄音的台詞：「${clip.script}」`;
+        }
+        this.store.updatePage(s.pageId, fields);
+        s.prevClip = null;
+        return this.#advance(user, s, lead);
+      }
+      case 'textok':
+        // 確認文字，接著處理聲音
+        if (['preview', 'title', 'ending'].includes(page.kind)) s.step = 'voice_choose';
+        else if (page.kind === 'child' && !page.recorder) s.step = 'child_who';
+        else {
+          s.recorder = page.kind === 'child' ? page.recorder : page.speaker || user.name;
+          s.step = 'voice_audio';
+        }
+        return this.#save(user, s);
+      case 'edittext':
+        s.step = page.kind === 'words' ? 'words_text' : page.kind === 'child' ? 'child_text' : 'text_confirm';
+        return this.#save(user, s);
+      case 'droppage':
+        this.store.updatePage(s.pageId, { status: 'skipped', voice_clip_id: null });
+        s.prevClip = null;
+        return this.#advance(user, s, '這一頁拿掉了。');
+      case 'keepclip':
+        this.store.updatePage(s.pageId, { voice_clip_id: s.prevClip, status: 'done' });
+        s.prevClip = null;
+        return this.#advance(user, s, '好，保留原本的錄音。');
+      case 'confirm':
+        return this.#finish(user, s);
+      case 'edittime':
+        s.step = 'when';
+        s.inReview = true;
+        return this.#save(user, s);
+      case 'editpage': {
+        const target = this.store.page(Number(p.id));
+        if (!target || target.ritual_id !== s.ritualId) return this.#review(user, s);
+        s.prevClip = target.voice_clip_id || null;
+        this.store.updatePage(target.id, { status: 'pending', voice_clip_id: null });
+        s.editing = target.id;
+        return this.#advance(user, s);
+      }
       case 'new':
         s.step = 'voice_speaker';
         return this.#save(user, s);
       case 'skip':
-        // 有建議台詞的頁略過錄音＝只顯示文字；其他頁整頁略過
+        // 有文字的頁略過錄音＝只顯示文字；其他頁整頁略過
         this.store.updatePage(s.pageId, { status: page?.text ? 'done' : 'skipped' });
+        s.prevClip = null;
         return this.#advance(user, s);
       case 'later':
         this.store.updatePage(s.pageId, { status: 'later' });
@@ -157,6 +213,7 @@ export class SurpriseFlow {
       case 'use':
         this.store.updatePage(s.pageId, { voice_clip_id: s.lastClip, status: 'done' });
         s.lastClip = null;
+        s.prevClip = null;
         return this.#done(user, s, s.pageId, '好，用這段。');
       case 'redo': {
         const c = this.store.deleteClip(s.lastClip);
@@ -234,19 +291,56 @@ export class SurpriseFlow {
       this.sessions.clear(user.id);
       return [text(`${lead}謝謝！你的那頁已經加進驚喜了。`.trim())];
     }
-    let page = this.store.nextOpenPage(s.ritualId, 'pending');
-    if (!page && s.resume) {
-      // 回來補錄：依序走過「稍後再錄」的頁，每頁只問一次
-      page = this.store.nextOpenPage(s.ritualId, 'later', s.seenLater || []);
-      if (page) s.seenLater = [...(s.seenLater || []), page.id];
-    }
-    if (!page) return this.#finish(user, s, lead);
+    const page = this.store.nextOpenPage(s.ritualId, 'pending');
+    if (!page) return this.#review(user, s, lead);
     s.pageId = page.id;
-    s.step = { montage: 'photos', words: 'words_text', child: 'child_who', media: 'media' }[page.kind] || 'voice_choose';
     s.recorder = page.recorder || (page.kind === 'words' ? page.speaker : null);
-    if (page.kind === 'words' && page.text) s.step = 'voice_audio';
-    if (page.kind === 'child' && page.text) s.step = 'voice_audio';
+    if (['preview', 'title', 'ending'].includes(page.kind)) s.step = 'text_confirm';
+    else if (page.kind === 'montage') s.step = 'photos';
+    else if (page.kind === 'media') s.step = 'media';
+    else if (page.kind === 'words') s.step = page.text && s.editing !== page.id ? 'voice_audio' : 'words_text';
+    else if (page.kind === 'child') {
+      if (s.editing === page.id) s.step = 'child_text';
+      else s.step = page.text ? 'voice_audio' : 'child_who';
+    }
     return this.#save(user, s, lead);
+  }
+
+  /** 排程前的總覽：每頁的文字與錄音一目了然，點哪頁就改哪頁 */
+  #review(user, s, lead = '') {
+    s.step = 'review';
+    s.inReview = false;
+    s.editing = null;
+    s.pageId = null;
+    this.sessions.set(user.id, s);
+    const r = this.store.ritual(s.ritualId);
+    const pages = this.store.pages(r.id);
+    const lines = [];
+    const quick = [{ label: '確認，就這樣', data: 'f=confirm', display: '確認' }];
+    if (r.scheduled_at) lines.push(`播放時間：${formatTime(r.scheduled_at)}`);
+    quick.push({ label: '改播放時間', data: 'f=edittime' });
+    let n = 0;
+    for (const p of pages) {
+      n++;
+      const label = p.kind === 'child' ? `${p.speaker}的話` : p.kind === 'words' && p.speaker && p.speaker !== user.name ? `${p.speaker}的話` : PAGE_LABEL[p.kind];
+      let desc;
+      if (p.status === 'skipped') desc = '（拿掉了）';
+      else if (p.status === 'invited') desc = '（等對方回覆）';
+      else if (p.kind === 'montage') {
+        const extra = JSON.parse(p.media || '[]').length;
+        desc = `自動放入${r.protagonist}的照片${extra ? `＋你傳的 ${extra} 張` : ''}`;
+      } else if (p.kind === 'media') {
+        const m = JSON.parse(p.media || '[]').length;
+        desc = m ? `${m} 段` : '（沒有）';
+      } else {
+        const clip = p.voice_clip_id ? this.store.clip(p.voice_clip_id) : null;
+        const voice = clip ? `🎙${clip.speaker}` : p.status === 'later' ? '🎙稍後再錄' : '（只顯示文字）';
+        desc = `「${short(p.text || '', 24)}」${voice}`;
+      }
+      lines.push(`${n}. ${label}：${desc}`);
+      if (p.status !== 'invited' && quick.length < 13) quick.push({ label: `改第${n}頁 ${short(label, 8)}`, data: `f=editpage&id=${p.id}`, display: `改第${n}頁` });
+    }
+    return [text([lead, '請確認每一頁的內容：', ...lines].filter(Boolean).join('\n'), quick)];
   }
 
   #finish(user, s, lead = '') {
@@ -321,13 +415,24 @@ export class SurpriseFlow {
           ]),
         ];
       }
-      case 'voice_choose': {
-        const clips = this.store.matchingClips({ purpose: page.kind, templateKey: r.template_key, protagonist: who });
+      case 'text_confirm':
         return [
-          text(L(`【${PAGE_LABEL[page.kind]}】建議台詞：「${page.text}」\n選聲音庫裡的錄音，或新錄一段。`), [
-            ...clips.map((c) => ({ label: `${c.speaker}・${short(c.script, 12)}`, data: `f=clip&id=${c.id}`, display: `用${c.speaker}的錄音` })),
+          text(L(`【${PAGE_LABEL[page.kind]}】畫面會顯示：\n「${page.text || ''}」\n可以直接用，或打字換成你要的文字。`), [
+            { label: '用這段文字', data: 'f=textok' },
+            { label: '拿掉這一頁', data: 'f=droppage' },
+          ]),
+        ];
+      case 'voice_choose': {
+        const clips = this.store.matchingClips({ purpose: page.kind, templateKey: r.template_key, protagonist: who, limit: 7 });
+        const quick = [];
+        if (s.prevClip) quick.push({ label: '保留原本錄音', data: 'f=keepclip' });
+        return [
+          text(L(`【${PAGE_LABEL[page.kind]}】畫面文字：「${page.text}」\n新錄一段，或選聲音庫的錄音（選了之後畫面文字會改成那段錄音的台詞）。`), [
+            ...quick,
             { label: '新錄一段', data: 'f=new' },
+            ...clips.map((c) => ({ label: `${c.speaker}・${short(c.script, 12)}`, data: `f=clip&id=${c.id}`, display: `用${c.speaker}的錄音` })),
             { label: '不錄，只顯示文字', data: 'f=skip' },
+            { label: '改文字', data: 'f=edittext' },
           ]),
         ];
       }
@@ -338,11 +443,11 @@ export class SurpriseFlow {
         const script = page.text ? `「${page.text}」` : '';
         const isChild = page.kind === 'child';
         const prompt = isChild && recorder !== user.name ? `請找${recorder}錄：${script}` : `請${recorder}念：${script}`;
-        return [
-          text(L(`${prompt}\n錄好直接傳 LINE 語音訊息（轉傳別人錄好的也可以）。`), [
-            isChild ? { label: '稍後再錄', data: 'f=later' } : { label: '不錄', data: 'f=skip' },
-          ]),
-        ];
+        const quick = [];
+        if (s.prevClip) quick.push({ label: '保留原本錄音', data: 'f=keepclip' });
+        quick.push(isChild ? { label: '稍後再錄', data: 'f=later' } : { label: '不錄，只顯示文字', data: 'f=skip' });
+        quick.push({ label: '改文字', data: 'f=edittext' });
+        return [text(L(`${prompt}\n（畫面會顯示同樣的文字）\n錄好直接傳 LINE 語音訊息（轉傳別人錄好的也可以）。`), quick)];
       }
       case 'voice_confirm':
         return [text(L('要用剛剛這段嗎？'), [{ label: '用這段', data: 'f=use' }, { label: '重錄', data: 'f=redo' }])];
@@ -358,7 +463,9 @@ export class SurpriseFlow {
           const partner = this.config.line.family.find((f) => f.userId !== user.id);
           if (partner) quick.push({ label: `邀請${partner.name}也寫一頁`, data: 'f=invite' });
         }
-        return [text(L(`【${page.speaker && page.speaker !== user.name ? `${page.speaker}的話` : '你的話'}】請打出想對${who || '主角'}說的話。`), quick)];
+        if (page.text) quick.unshift({ label: '文字不變', data: 'f=textok' });
+        const now = page.text ? `\n目前：「${page.text}」，打字就會換掉。` : '';
+        return [text(L(`【${page.speaker && page.speaker !== user.name ? `${page.speaker}的話` : '你的話'}】請打出想對${who || '主角'}說的話，這就是畫面上顯示的文字。${now}`), quick)];
       }
       case 'child_who':
         return [
@@ -368,8 +475,15 @@ export class SurpriseFlow {
             { label: '稍後再錄', data: 'f=later' },
           ]),
         ];
-      case 'child_text':
-        return [text(L(`請先問${page.speaker}想對${who}說什麼，打成文字。`), [{ label: '稍後再錄', data: 'f=later' }])];
+      case 'child_text': {
+        const quick = [];
+        if (page.text) quick.push({ label: '文字不變', data: 'f=textok' });
+        quick.push({ label: '稍後再錄', data: 'f=later' });
+        const now = page.text ? `\n目前：「${page.text}」，打字就會換掉。` : '';
+        return [text(L(`請先問${page.speaker}想對${who}說什麼，打成文字，這就是畫面上顯示的文字。${now}`), quick)];
+      }
+      case 'review':
+        return this.#review(user, s, lead);
       case 'media':
         return [text(L('【錄音或影片】要加一段影片或錄音嗎？直接傳，或按「略過」。'), [{ label: '略過', data: 'f=skip' }])];
       default:

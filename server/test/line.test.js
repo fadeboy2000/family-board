@@ -87,76 +87,115 @@ test('LINE 收回事件同步撤下', async () => {
   assert.equal(ctx.messages.forBoard().recent.length, 0);
 });
 
-test('驚喜完整流程：主題→主角→時間→孩子→逐頁錄音→排程', async () => {
+test('驚喜完整流程：每頁先確認文字→選聲音→總覽確認→排程；之後可修改', async () => {
   const { ctx, say, last, quick } = setup();
-  // 聲音庫裡已有阿公錄的標題
-  ctx.store.addClip({ purpose: 'title', script: '今天是媽媽的生日', speaker: '阿公', templateKey: 'birthday', protagonist: '老婆', file: 'old.m4a' });
+  // 聲音庫裡已有阿公錄的標題，台詞和模板不同
+  ctx.store.addClip({ purpose: 'title', script: '今天是老婆大人的生日', speaker: '阿公', templateKey: 'birthday', protagonist: '老婆', file: 'old.m4a' });
 
   await say(MINA, '#驚喜');
-  assert.match(last().text, /什麼樣的驚喜/);
   await say(MINA, '生日');
   await say(MINA, '老婆');
   await say(MINA, '2 小時後');
-  assert.match(last().text, /哪些孩子/);
   await say(MINA, '哥哥');
   await say(MINA, '好了');
 
-  // 預告：新錄一段 → 誰的聲音 → 傳語音 → 用這段
-  assert.match(last().text, /【預告】/);
+  // 預告：先看到畫面文字，打字改掉，再確認
+  assert.match(last().text, /【預告】畫面會顯示：\n「有一份給老婆的驚喜，按 OK 開始」/);
+  await say(MINA, '老婆，有一份神秘禮物');
+  assert.match(last().text, /已改好[\s\S]*「老婆，有一份神秘禮物」/);
+  await say(MINA, { postback: 'f=textok' });
+  assert.match(last().text, /畫面文字：「老婆，有一份神秘禮物」/);
   await say(MINA, { postback: 'f=new' });
-  assert.match(last().text, /誰的聲音/);
   await say(MINA, '阿嬤');
-  assert.match(last().text, /請阿嬤念/);
+  assert.match(last().text, /請阿嬤念：「老婆，有一份神秘禮物」/);
   await say(MINA, { type: 'audio', duration: 3200 });
-  assert.match(last().text, /收到 阿嬤 的錄音（3 秒）/);
   await say(MINA, { postback: 'f=use' });
 
-  // 標題：聲音庫有阿公的錄音
-  assert.match(last().text, /【標題】/);
+  // 標題：選聲音庫錄音 → 畫面文字跟著改成錄音台詞
+  assert.match(last().text, /【標題】畫面會顯示/);
+  await say(MINA, { postback: 'f=textok' });
   const clipBtn = quick().find((a) => a.label.startsWith('阿公'));
-  assert.ok(clipBtn, '應該列出聲音庫的錄音');
   await say(MINA, { postback: clipBtn.data });
+  assert.match(last().text, /畫面文字也改成錄音的台詞：「今天是老婆大人的生日」/);
 
-  // 照片 → 下一步
-  assert.match(last().text, /【照片】/);
+  // 照片 → 你的話 → 錄音前改文字
   await say(MINA, '下一步');
-
-  // 你的話：打字 → 自己錄 → 不錄
-  assert.match(last().text, /【你的話】/);
+  await say(MINA, '老婆辛苦了');
+  assert.match(last().text, /請Mina念：「老婆辛苦了」/);
+  await say(MINA, { postback: 'f=edittext' });
   await say(MINA, '老婆辛苦了，生日快樂');
-  assert.match(last().text, /請Mina念/);
   await say(MINA, { postback: 'f=skip' });
 
-  // 孩子的話：選誰錄 → 文字 → 稍後再錄
-  assert.match(last().text, /【哥哥的話】這頁要誰錄/);
+  // 孩子的話：稍後再錄
   await say(MINA, { postback: `f=who&v=${encodeURIComponent('哥哥')}` });
-  assert.match(last().text, /請先問哥哥/);
   await say(MINA, '媽媽我愛你');
-  assert.match(last().text, /請找哥哥錄/);
   await say(MINA, { postback: 'f=later' });
 
-  // 錄音或影片 → 略過 → 結尾 → 不錄 → 完成
-  assert.match(last().text, /錄音或影片/);
+  // 錄音或影片略過；結尾確認文字、不錄
   await say(MINA, { postback: 'f=skip' });
-  assert.match(last().text, /【結尾】/);
+  await say(MINA, { postback: 'f=textok' });
   await say(MINA, { postback: 'f=skip' });
-  assert.match(last().text, /設定完成/);
-  assert.match(last().text, /還沒錄音：你的話、哥哥的話、結尾/);
-  assert.match(last().text, /https:\/\/board\.example\.com\/m\//);
 
+  // 總覽：每頁文字與錄音
+  const review = last().text;
+  assert.match(review, /請確認每一頁的內容/);
+  assert.match(review, /1\. 預告：「老婆，有一份神秘禮物」🎙阿嬤/);
+  assert.match(review, /2\. 標題：「今天是老婆大人的生日」🎙阿公/);
+  assert.match(review, /你的話：「老婆辛苦了，生日快樂」（只顯示文字）/);
+  assert.match(review, /哥哥的話：「媽媽我愛你」🎙稍後再錄/);
+  await say(MINA, { postback: 'f=confirm' });
+  assert.match(last().text, /設定完成/);
+  assert.match(last().text, /https:\/\/board\.example\.com\/m\//);
   const r = ctx.store.upcomingFor(MINA)[0];
   assert.equal(r.status, 'scheduled');
-  assert.equal(r.protagonist, '老婆');
 
-  // 稍後回來補錄哥哥的話
+  // 排好之後修改：補錄哥哥的話、改時間
   await say(MINA, '#驚喜');
-  const resume = quick().find((a) => a.label.startsWith('繼續'));
-  await say(MINA, { postback: resume.data });
-  assert.match(last().text, /請找哥哥錄/);
+  const edit = quick().find((a) => a.label.startsWith('修改'));
+  await say(MINA, { postback: edit.data });
+  const kidBtn = quick().find((a) => a.label.includes('哥哥的話'));
+  await say(MINA, { postback: kidBtn.data });
+  assert.match(last().text, /目前：「媽媽我愛你」/);
+  await say(MINA, { postback: 'f=textok' });
+  assert.match(last().text, /請找哥哥錄：「媽媽我愛你」/);
   await say(MINA, { type: 'audio', duration: 5000 });
   await say(MINA, { postback: 'f=use' });
+  assert.match(last().text, /哥哥的話：「媽媽我愛你」🎙哥哥/);
+  await say(MINA, { postback: 'f=edittime' });
+  await say(MINA, '5 小時後');
+  assert.match(last().text, /好的，改成[\s\S]*請確認每一頁/);
+  await say(MINA, { postback: 'f=confirm' });
   assert.match(last().text, /設定完成/);
   assert.doesNotMatch(last().text, /哥哥的話/);
+});
+
+test('修改已錄好的頁：可以保留原本錄音', async () => {
+  const { ctx, say, last, quick } = setup();
+  await say(MINA, '#驚喜');
+  await say(MINA, '表揚');
+  await say(MINA, '土土');
+  await say(MINA, '3 小時後');
+  await say(MINA, '都不用');
+  await say(MINA, { postback: 'f=textok' });
+  await say(MINA, { postback: 'f=new' });
+  await say(MINA, 'Mina');
+  await say(MINA, { type: 'audio', duration: 2000 });
+  await say(MINA, { postback: 'f=use' });
+  await say(MINA, { postback: 'f=droppage' }); // 標題拿掉
+  await say(MINA, '下一步');
+  await say(MINA, { postback: 'f=skip' }); // 你的話略過
+  await say(MINA, { postback: 'f=skip' }); // 媒體略過
+  await say(MINA, { postback: 'f=textok' });
+  await say(MINA, { postback: 'f=skip' });
+  assert.match(last().text, /2\. 標題：（拿掉了）/);
+  const first = quick().find((a) => a.label.startsWith('改第1頁'));
+  await say(MINA, { postback: first.data });
+  await say(MINA, { postback: 'f=textok' });
+  const keep = quick().find((a) => a.label === '保留原本錄音');
+  assert.ok(keep);
+  await say(MINA, { postback: keep.data });
+  assert.match(last().text, /1\. 預告：「.*」🎙Mina/);
+  assert.ok(ctx);
 });
 
 test('邀請另一半寫一頁：推播給老婆，她的回覆成為一頁，不出現在 Mina 的流程', async () => {
@@ -166,7 +205,9 @@ test('邀請另一半寫一頁：推播給老婆，她的回覆成為一頁，�
   await say(MINA, '哥哥');
   await say(MINA, '3 小時後');
   await say(MINA, '都不用');
+  await say(MINA, { postback: 'f=textok' });
   await say(MINA, { postback: 'f=skip' }); // 預告不錄
+  await say(MINA, { postback: 'f=textok' });
   await say(MINA, { postback: 'f=skip' }); // 標題不錄
   await say(MINA, '下一步');
   await say(MINA, { postback: 'f=invite' });
