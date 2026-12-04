@@ -229,8 +229,9 @@ adb shell appops set tw.family.board SYSTEM_ALERT_WINDOW allow
 
 ## 8. 日常更新
 
-- 後端：在 NAS 上 `git pull` 後，在 Container Manager 重新建置專案。
-- 看板畫面（`board/`）跟著後端更新，電視不用重裝。
+- 看板畫面（`board/`）：覆寫 NAS 上的檔案就生效，電視不用重裝。
+- 後端程式（`server/src/`）：覆寫檔案後，在 Container Manager 按「重新啟動」。
+- 只有 `server/package.json` 或 `Dockerfile` 變動時，才需要刪除映像並「建置」。
 - TV App：下載新的 APK 用 `adb install -r` 覆蓋安裝，設定會保留。
 
 ## 附錄：改用 Cloudflare Tunnel（需要自己的網域）

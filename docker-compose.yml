@@ -14,6 +14,10 @@ services:
       - "127.0.0.1:8089:8081"  # 對外專用：只給 Tailscale Funnel 接（區網其他設備也連不到）
     volumes:
       - ./data:/data
+      # 直接使用 NAS 資料夾裡的網頁與程式：更新時覆寫檔案即可
+      # （網頁立即生效；server/src 改了按「重新啟動」）
+      - ./board:/app/board:ro
+      - ./server/src:/app/server/src:ro
       # 相簿資料夾（PHOTO_SOURCE=local 時使用；改成你放照片的位置，用 synology 時可拿掉）
       - /volume1/photo:/photos:ro
 
