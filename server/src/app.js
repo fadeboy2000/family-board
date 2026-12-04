@@ -27,7 +27,14 @@ export function createApp(ctx) {
   mountPublic(app, ctx);
 
   app.use(express.json({ limit: '1mb' }));
-  app.use('/board', express.static(ctx.config.boardDir, { extensions: ['html'] }));
+  // 看板網頁每次都向 NAS 確認是否有新版（電視 WebView 否則會一直用舊的快取）
+  app.use(
+    '/board',
+    express.static(ctx.config.boardDir, {
+      extensions: ['html'],
+      setHeaders: (res) => res.set('Cache-Control', 'no-cache'),
+    }),
+  );
   app.get('/', (req, res) => res.redirect('/board/'));
 
   app.use(boardRouter(ctx));
