@@ -10,4 +10,6 @@
     <string name="service_text">正在等待驚喜時刻</string>
     <string name="countdown_title">驚喜即將開始</string>
     <string name="countdown_keys">OK 立即播放・返回 延後 10 分鐘</string>
+    <string name="idle_watch_label">家庭看板閒置偵測</string>
+    <string name="idle_watch_description">偵測遙控器一段時間沒被按、也沒有聲音在播放時，自動打開家庭看板。只知道有沒有按鍵，不讀取畫面內容，也不攔截按鍵。</string>
 </resources>

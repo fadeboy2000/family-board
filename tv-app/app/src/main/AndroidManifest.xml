@@ -73,6 +73,20 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
+        <!-- 閒置偵測：小米盒子閒置時直接休眠，不走螢幕保護，所以由 App 自己判斷何時打開看板 -->
+        <service
+            android:name=".IdleWatchService"
+            android:exported="true"
+            android:label="@string/idle_watch_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/idle_watch" />
+        </service>
+
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

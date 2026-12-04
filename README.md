@@ -43,6 +43,7 @@ APK 用 repo 內固定的金鑰簽章，新版可以直接 `adb install -r` 覆�
 
 ## 待實機確認（驗證階段）
 
-- 小米盒子能否指定第三方螢幕保護、能否把倒數疊在其他 App 上
+- 小米盒子5 Max（澎湃 OS，Android 14）閒置直接休眠、不走第三方螢幕保護 → 已改用 App 內的閒置偵測（無障礙服務）
+- 倒數能否疊在其他 App 上（待實測）
 - Synology Photos API 參數與拍攝時間的時區（集中在 `server/src/photos/synology.js`）
 - 盒子睡眠時驚喜能否準時跳出

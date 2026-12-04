@@ -215,9 +215,14 @@ adb install -r family-board.apk
 # 一次設定好 NAS 網址與密碼（免在電視上打字）
 adb shell am start -n tw.family.board/.MainActivity --es url http://NAS的IP:8088 --es token 你的BOARD_TOKEN
 
-# 指定為系統螢幕保護（設定選單看不到第三方螢幕保護時）
-adb shell settings put secure screensaver_components tw.family.board/.BoardDreamService
-adb shell settings put secure screensaver_enabled 1
+# 小米盒子5 Max（澎湃 OS）閒置時直接休眠、不叫出第三方螢幕保護，
+# 改由 App 自己偵測：閒置 10 分鐘、沒有聲音在播放時自動打開看板（23:00–06:30 不打開）
+adb shell settings put secure enabled_accessibility_services tw.family.board/tw.family.board.IdleWatchService
+adb shell settings put secure accessibility_enabled 1
+
+# （一般 Android TV／Google TV 可改用系統螢幕保護）
+# adb shell settings put secure screensaver_components tw.family.board/.BoardDreamService
+# adb shell settings put secure screensaver_enabled 1
 
 # 允許驚喜蓋在 YouTube 等 App 上
 adb shell appops set tw.family.board SYSTEM_ALERT_WINDOW allow
@@ -225,7 +230,7 @@ adb shell appops set tw.family.board SYSTEM_ALERT_WINDOW allow
 
 沒有電腦時，可以從 iPhone 用分享把 APK 傳到盒子安裝，第一次開啟會出現設定頁，用遙控器輸入網址與密碼；螢幕保護與「顯示在其他 App 上層」仍需要 ADB 開一次。
 
-最後到盒子設定把「關閉螢幕／休眠」設成「永不」或較長時間，否則螢幕保護會被省電關掉。
+看板開著時，白天會保持螢幕常亮；23:00–06:30 不保持，盒子會照小米的設定自動休眠。想改閒置分鐘數或安靜時段，在設定網址的指令後面加 `--ei idle 15 --es quiet 22:30-07:00`。
 
 ## 8. 日常更新
 
