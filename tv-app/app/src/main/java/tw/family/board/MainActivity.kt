@@ -19,6 +19,7 @@ class MainActivity : Activity() {
         val idle = if (intent.hasExtra("idle")) intent.getIntExtra("idle", 0) else null
         IdleRules.save(this, idle, intent.getStringExtra("quiet"))
 
+        IdleKeeper.ensure(this)
         if (Prefs.isConfigured(this)) {
             SurpriseWatchService.start(this)
             startActivity(Intent(this, BoardActivity::class.java))

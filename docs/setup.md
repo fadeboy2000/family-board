@@ -219,6 +219,8 @@ adb shell am start -n tw.family.board/.MainActivity --es url http://NAS的IP:808
 # 改由 App 自己偵測：閒置 10 分鐘、沒有聲音在播放時自動打開看板（23:00–06:30 不打開）
 adb shell settings put secure enabled_accessibility_services tw.family.board/tw.family.board.IdleWatchService
 adb shell settings put secure accessibility_enabled 1
+# 小米重開機或清理背景時會把上面這個關掉；授權後 App 會自己重新打開（只需做一次）
+adb shell pm grant tw.family.board android.permission.WRITE_SECURE_SETTINGS
 
 # （一般 Android TV／Google TV 可改用系統螢幕保護）
 # adb shell settings put secure screensaver_components tw.family.board/.BoardDreamService

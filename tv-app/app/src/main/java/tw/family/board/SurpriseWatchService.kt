@@ -34,7 +34,17 @@ class SurpriseWatchService : Service() {
     // 盒子從睡眠醒來＝開電視：等待中的驚喜再預告一次
     private val screenOn = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
+            IdleKeeper.ensure(c)
             Web.post(Prefs.url(c, "/api/surprise/tv-on"))
+        }
+    }
+
+    // 每 5 分鐘確認一次閒置偵測還開著（小米可能在背景把它關掉）
+    private val keeper = android.os.Handler(android.os.Looper.getMainLooper())
+    private val keepTick = object : Runnable {
+        override fun run() {
+            IdleKeeper.ensure(this@SurpriseWatchService)
+            keeper.postDelayed(this, 5 * 60_000L)
         }
     }
 
@@ -43,6 +53,7 @@ class SurpriseWatchService : Service() {
     override fun onCreate() {
         super.onCreate()
         startAsForeground()
+        keeper.post(keepTick)
         ContextCompat.registerReceiver(this, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
@@ -121,6 +132,7 @@ class SurpriseWatchService : Service() {
     }
 
     override fun onDestroy() {
+        keeper.removeCallbacks(keepTick)
         running = false
         worker?.interrupt()
         try {
