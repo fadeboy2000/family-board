@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.util.Log
 import android.os.CountDownTimer
 import android.util.TypedValue
 import android.view.Gravity
@@ -25,6 +26,7 @@ class CountdownActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        active = true
         id = intent.getLongExtra(EXTRA_ID, 0)
         val seconds = intent.getIntExtra(EXTRA_SECONDS, 10)
 
@@ -117,8 +119,9 @@ class CountdownActivity : Activity() {
         @Volatile var active = false
 
         fun start(ctx: Context, id: Long, seconds: Int) {
+            // 不在這裡先設 active：萬一系統擋下跳出，之後的驚喜才不會一直被當成「倒數中」而略過
             if (active || SurpriseActivity.active) return
-            active = true
+            Log.i("SurpriseWatch", "驚喜 #$id 到點，跳出倒數")
             ctx.startActivity(
                 Intent(ctx, CountdownActivity::class.java)
                     .putExtra(EXTRA_ID, id)
