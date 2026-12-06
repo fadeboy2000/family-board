@@ -9,14 +9,13 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
-import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 
 /**
  * 小米盒子閒置時會直接休眠，不會叫出第三方螢幕保護，所以由這個服務自己判斷：
  * 連續 N 分鐘沒按遙控器、沒有聲音在播放、不在安靜時段、螢幕亮著 → 打開看板。
  *
- * 用無障礙服務只為了「知道遙控器有沒有被按」與「目前前景是哪個 App」，按鍵一律照常傳給原本的 App。
+ * 用無障礙服務只為了「知道有沒有人在操作畫面」與「目前前景是哪個 App」，不攔截任何按鍵。
  * 開啟方式（ADB 一次）：
  * adb shell settings put secure enabled_accessibility_services tw.family.board/tw.family.board.IdleWatchService
  * adb shell settings put secure accessibility_enabled 1
@@ -41,17 +40,23 @@ class IdleWatchService : AccessibilityService() {
         handler.postDelayed(tick, CHECK_MS)
     }
 
-    /** 每一次按遙控器都算有人在操作；回傳 false 表示不攔截，按鍵照常送給原本的 App */
-    override fun onKeyEvent(event: KeyEvent): Boolean {
+    /**
+     * 不攔截按鍵（會造成遙控器延遲、連跳），改由畫面上的操作事件判斷有沒有人在用：
+     * 用遙控器移動焦點、按確定都會產生這些事件。
+     * 螢幕保護和看板自己的畫面變化不算有人操作。
+     */
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        val pkg = event.packageName?.toString()
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            if (pkg != null) foregroundPackage = pkg
+            return
+        }
+        if (pkg == null || pkg == packageName || pkg.contains("screensaver", ignoreCase = true)) return
         lastInput = SystemClock.elapsedRealtime()
-        return false
+        lastInputPkg = pkg
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            event.packageName?.toString()?.let { foregroundPackage = it }
-        }
-    }
+    private var lastInputPkg: String? = null
 
     override fun onInterrupt() {}
 
@@ -72,7 +77,7 @@ class IdleWatchService : AccessibilityService() {
         if (!Prefs.isConfigured(this)) return skip("尚未設定 NAS 網址")
         val idleMs = SystemClock.elapsedRealtime() - lastInput
         val needMs = IdleRules.idleMinutes(this) * 60_000L
-        if (idleMs < needMs) return skip("閒置 ${idleMs / 1000} 秒，未滿 ${needMs / 1000} 秒")
+        if (idleMs < needMs) return skip("閒置 ${idleMs / 1000} 秒，未滿 ${needMs / 1000} 秒（最後操作：$lastInputPkg）")
         if (IdleRules.isQuietNow(this)) return skip("安靜時段 ${IdleRules.quietHours(this)}")
         if (foregroundPackage == packageName) return skip("看板已在前景")
         if (BoardDreamService.active || SurpriseActivity.active || CountdownActivity.active) return skip("驚喜或螢幕保護進行中")
