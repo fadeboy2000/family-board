@@ -121,7 +121,7 @@ class CountdownActivity : Activity() {
         fun start(ctx: Context, id: Long, seconds: Int) {
             // 不在這裡先設 active：萬一系統擋下跳出，之後的驚喜才不會一直被當成「倒數中」而略過
             if (active || SurpriseActivity.active) return
-            Log.i("SurpriseWatch", "驚喜 #$id 到點，跳出倒數")
+            Log.i("IdleWatch", "［驚喜］驚喜 #$id 到點，跳出倒數")
             ctx.startActivity(
                 Intent(ctx, CountdownActivity::class.java)
                     .putExtra(EXTRA_ID, id)

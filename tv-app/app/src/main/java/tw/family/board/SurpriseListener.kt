@@ -21,7 +21,7 @@ import kotlin.concurrent.thread
  * 而且只有它在背景時跳出畫面不會被 Android 14 擋下。
  */
 object SurpriseListener {
-    private const val TAG = "SurpriseWatch"
+    private const val TAG = "IdleWatch" // 和閒置偵測同一個標籤，用 adb logcat -s IdleWatch 一次看完
 
     @Volatile private var worker: Thread? = null
     @Volatile var lastEventAt = 0L
@@ -38,17 +38,28 @@ object SurpriseListener {
 
     val running: Boolean get() = worker?.isAlive == true
 
+    /** 給閒置偵測的紀錄用：目前監聽狀態 */
+    @Volatile var state = "未啟動"
+
     @Synchronized
     fun start(context: Context, from: String) {
         val ctx = context.applicationContext
-        if (!Prefs.isConfigured(ctx)) return
+        if (!Prefs.isConfigured(ctx)) {
+            state = "尚未設定 NAS 網址"
+            return
+        }
         if (!screenReceiverRegistered) {
-            ContextCompat.registerReceiver(ctx, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
+            try {
+                ContextCompat.registerReceiver(ctx, screenOn, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
+            } catch (e: Exception) {
+                Log.w(TAG, "［驚喜］無法監聽開電視：$e")
+            }
             screenReceiverRegistered = true
         }
         if (running) return
-        Log.i(TAG, "開始監聽驚喜（由 $from 啟動）")
+        Log.i(TAG, "［驚喜］開始監聽驚喜（由 $from 啟動）")
         Web.post(Prefs.url(ctx, "/api/surprise/tv-on"))
+        state = "連線中"
         worker = thread(name = "sse", isDaemon = true) { loop(ctx) }
     }
 
@@ -60,7 +71,8 @@ object SurpriseListener {
             } catch (e: InterruptedException) {
                 return
             } catch (e: Exception) {
-                Log.w(TAG, "連線中斷：${e.message}，5 秒後重連")
+                state = "斷線重連中（${e.javaClass.simpleName}: ${e.message}）"
+                Log.w(TAG, "［驚喜］連線中斷：${e.javaClass.simpleName}: ${e.message}，5 秒後重連")
             }
             try {
                 Thread.sleep(5000)
@@ -86,7 +98,10 @@ object SurpriseListener {
         c.connectTimeout = 5000
         c.readTimeout = 60_000 // 伺服器每 25 秒送 ping
         c.setRequestProperty("Accept", "text/event-stream")
-        Log.i(TAG, "已連上 NAS 事件串流")
+        val code = c.responseCode
+        if (code != 200) throw java.io.IOException("NAS 回應 $code")
+        state = "已連上"
+        Log.i(TAG, "［驚喜］已連上 NAS 事件串流")
         BufferedReader(InputStreamReader(c.inputStream, Charsets.UTF_8)).use { r ->
             var event = ""
             while (true) {
@@ -100,17 +115,19 @@ object SurpriseListener {
             }
         }
         c.disconnect()
+        state = "NAS 關閉連線，重連中"
     }
 
     private fun onSurprise(ctx: Context, s: JSONObject) {
         if (BoardDreamService.active) return // 螢幕保護的網頁會自己處理
         val id = s.optLong("id")
         val seconds = s.optInt("countdown", 10)
+        Log.i(TAG, "［驚喜］收到驚喜 #$id")
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             try {
                 CountdownActivity.start(ctx, id, seconds)
             } catch (e: Exception) {
-                Log.w(TAG, "跳出倒數失敗：$e")
+                Log.w(TAG, "［驚喜］跳出倒數失敗：$e")
             }
         }
     }

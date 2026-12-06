@@ -39,7 +39,6 @@ class IdleWatchService : AccessibilityService() {
         lastInput = SystemClock.elapsedRealtime()
         handler.removeCallbacks(tick)
         handler.postDelayed(tick, CHECK_MS)
-        SurpriseListener.start(this, "閒置偵測")
     }
 
     /** 每一次按遙控器都算有人在操作；回傳 false 表示不攔截，按鍵照常送給原本的 App */
@@ -60,12 +59,16 @@ class IdleWatchService : AccessibilityService() {
 
     /** 被擋下的原因有變才記一筆，方便用 adb logcat -s IdleWatch 查 */
     private fun skip(reason: String) {
-        if (reason != lastReason) Log.i(TAG, "未打開看板：$reason")
+        if (reason != lastReason) Log.i(TAG, "未打開看板：$reason｜驚喜監聽：${SurpriseListener.state}")
         lastReason = reason
     }
 
     private fun check() {
-        SurpriseListener.start(this, "閒置偵測") // 監聽若被中斷就重新接上（已在跑則不做事）
+        try {
+            SurpriseListener.start(this, "閒置偵測") // 監聽若被中斷就重新接上（已在跑則不做事）
+        } catch (e: Exception) {
+            Log.w(TAG, "［驚喜］啟動監聽失敗：$e")
+        }
         if (!Prefs.isConfigured(this)) return skip("尚未設定 NAS 網址")
         val idleMs = SystemClock.elapsedRealtime() - lastInput
         val needMs = IdleRules.idleMinutes(this) * 60_000L
