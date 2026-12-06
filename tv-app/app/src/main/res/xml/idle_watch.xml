@@ -4,7 +4,7 @@
   改看「焦點移動、點選」（不看捲動，桌面輪播會自己捲）這類操作造成的事件判斷有沒有人在用，並記下前景 App；不讀取畫面內容。
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeViewFocused|typeViewClicked"
+    android:accessibilityEventTypes="typeAllMask"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:canRetrieveWindowContent="false"
     android:description="@string/idle_watch_description"

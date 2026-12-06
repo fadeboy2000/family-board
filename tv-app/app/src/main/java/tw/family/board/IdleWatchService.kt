@@ -47,16 +47,21 @@ class IdleWatchService : AccessibilityService() {
      */
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         val pkg = event.packageName?.toString()
+        // 診斷：統計每 30 秒收到哪些事件（哪個 App、哪一種），找出小米首頁操作時會送什麼
+        val key = "${pkg ?: "?"}:${AccessibilityEvent.eventTypeToString(event.eventType).removePrefix("TYPE_")}"
+        seen[key] = (seen[key] ?: 0) + 1
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
             if (pkg != null) foregroundPackage = pkg
             return
         }
+        if (event.eventType != AccessibilityEvent.TYPE_VIEW_FOCUSED && event.eventType != AccessibilityEvent.TYPE_VIEW_CLICKED) return
         if (pkg == null || pkg == packageName || pkg.contains("screensaver", ignoreCase = true)) return
         lastInput = SystemClock.elapsedRealtime()
         lastInputPkg = pkg
     }
 
     private var lastInputPkg: String? = null
+    private val seen = LinkedHashMap<String, Int>()
 
     override fun onInterrupt() {}
 
@@ -69,6 +74,10 @@ class IdleWatchService : AccessibilityService() {
     }
 
     private fun check() {
+        if (seen.isNotEmpty()) {
+            Log.i(TAG, "［事件］" + seen.entries.joinToString("，") { "${it.key}×${it.value}" })
+            seen.clear()
+        }
         try {
             SurpriseListener.start(this, "閒置偵測") // 監聽若被中斷就重新接上（已在跑則不做事）
         } catch (e: Exception) {
