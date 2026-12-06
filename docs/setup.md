@@ -215,8 +215,9 @@ adb install -r family-board.apk
 # 一次設定好 NAS 網址與密碼（免在電視上打字）
 adb shell am start -n tw.family.board/.MainActivity --es url http://NAS的IP:8088 --es token 你的BOARD_TOKEN
 
-# 小米盒子5 Max（澎湃 OS）閒置時直接休眠、不叫出第三方螢幕保護，
-# 改由 App 自己偵測：閒置 10 分鐘、沒有聲音在播放時自動打開看板（23:00–06:30 不打開）
+# 小米盒子5 Max（澎湃 OS）不讓第三方 App 當螢幕保護，
+# 改由 App 偵測：小米螢幕保護一出現就改打開看板（23:00–06:30 保留小米螢幕保護）。
+# 幾分鐘進入看板＝小米「設定 → 螢幕保護」的啟動時間，建議設 10 分鐘。
 adb shell settings put secure enabled_accessibility_services tw.family.board/tw.family.board.IdleWatchService
 adb shell settings put secure accessibility_enabled 1
 # 小米重開機或清理背景時會把上面這個關掉；授權後 App 會自己重新打開（只需做一次）
@@ -232,7 +233,7 @@ adb shell appops set tw.family.board SYSTEM_ALERT_WINDOW allow
 
 沒有電腦時，可以從 iPhone 用分享把 APK 傳到盒子安裝，第一次開啟會出現設定頁，用遙控器輸入網址與密碼；螢幕保護與「顯示在其他 App 上層」仍需要 ADB 開一次。
 
-看板開著時，白天會保持螢幕常亮；23:00–06:30 不保持，盒子會照小米的設定自動休眠。想改閒置分鐘數或安靜時段，在設定網址的指令後面加 `--ei idle 15 --es quiet 22:30-07:00`。
+看板開著時，白天會保持螢幕常亮；23:00–06:30 不保持，盒子會照小米的設定自動休眠。想改安靜時段，在設定網址的指令後面加 `--es quiet 22:30-07:00`；想改幾分鐘進入看板，調小米的螢幕保護啟動時間。
 
 ## 8. 日常更新
 

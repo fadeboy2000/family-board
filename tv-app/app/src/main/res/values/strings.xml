@@ -11,5 +11,5 @@
     <string name="countdown_title">驚喜即將開始</string>
     <string name="countdown_keys">OK 立即播放・返回 延後 10 分鐘</string>
     <string name="idle_watch_label">家庭看板閒置偵測</string>
-    <string name="idle_watch_description">一段時間沒有人操作、也沒有聲音在播放時，自動打開家庭看板。只看焦點有沒有移動，不讀取畫面內容，也不攔截遙控器按鍵。</string>
+    <string name="idle_watch_description">小米螢幕保護出現時，改打開家庭看板。只知道目前是哪個 App 在前景，不讀取畫面內容，也不攔截遙控器按鍵。</string>
 </resources>
