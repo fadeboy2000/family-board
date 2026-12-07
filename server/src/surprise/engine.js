@@ -165,6 +165,7 @@ export class SurpriseEngine {
     return {
       id: r.id,
       protagonist: r.protagonist,
+      owner: r.owner_name,
       template: r.template_key,
       flow: r.flow,
       mode: r.mode,
