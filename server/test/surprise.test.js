@@ -70,17 +70,18 @@ test('到點→倒數事件；返回延後 10 分鐘；2 小時沒人按→等�
   assert.equal(store.ritual(id).status, 'played');
 });
 
-test('播放前 1 小時提醒缺哪幾頁', async () => {
+test('播放前 1 小時提醒「稍後再錄」還沒錄的頁（刻意只顯示文字的不提醒）', async () => {
   const { store, engine, pushes } = setup();
   const t0 = Date.UTC(2026, 11, 3, 12, 0);
   const id = store.createDraft({ templateKey: 'birthday', ownerId: 'U1', ownerName: 'Mina', protagonist: '媽媽' });
   const pages = store.pages(id);
-  const clip = store.addClip({ purpose: 'preview', speaker: 'Mina', file: 'p.m4a' });
-  store.updatePage(pages[0].id, { voice_clip_id: clip, status: 'done' });
+  store.updatePage(pages[0].id, { status: 'done' }); // 預告：只顯示文字
+  const kid = store.addChildPage(id, '哥哥');
+  store.updatePage(kid, { text: '生日快樂', status: 'later' });
   store.schedule(id, t0);
   await engine.tick(t0 - 3600e3);
   assert.equal(pushes.length, 1);
-  assert.match(pushes[0].t, /標題/);
+  assert.match(pushes[0].t, /哥哥的話/);
   assert.doesNotMatch(pushes[0].t, /預告/);
   await engine.tick(t0 - 3000e3);
   assert.equal(pushes.length, 1); // 只提醒一次

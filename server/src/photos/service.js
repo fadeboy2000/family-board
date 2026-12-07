@@ -144,6 +144,29 @@ export class PhotoService {
       .all(name, limit);
   }
 
+  /**
+   * 回憶時光機：往年同一天（MM-DD）拍的照片，每年最多 perYear 張，依年份由舊到新。
+   * 回傳 [{ id, year }]
+   */
+  onThisDay(at, { perYear = 2, maxYears = 10 } = {}) {
+    const md = monthDay(at);
+    const thisYear = tzParts(at).y;
+    const rows = this.db
+      .prepare('SELECT id, taken_at FROM photos WHERE excluded = 0 AND month_day = ? AND taken_at < ? ORDER BY RANDOM()')
+      .all(md, startOfYear(thisYear));
+    const byYear = new Map();
+    for (const r of rows) {
+      const y = tzParts(r.taken_at).y;
+      const list = byYear.get(y) || [];
+      if (list.length < perYear) list.push({ id: r.id, year: y });
+      byYear.set(y, list);
+    }
+    return [...byYear.keys()]
+      .sort((a, b) => a - b)
+      .slice(-maxYears)
+      .flatMap((y) => byYear.get(y));
+  }
+
   async imageFile(id) {
     const row = this.db.prepare('SELECT * FROM photos WHERE id = ?').get(id);
     if (!row) return null;

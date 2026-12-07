@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { fillScript, REUSABLE_VOICE, seedTemplates } from './templates.js';
+import { fillScript, REUSABLE_VOICE, seedTemplates, FLOWS, theme, defaultFx } from './templates.js';
 
 /** 驚喜（儀式實例）與聲音庫的資料操作 */
 export class SurpriseStore {
@@ -17,18 +17,27 @@ export class SurpriseStore {
     return t && { ...t, pages: JSON.parse(t.pages) };
   }
 
-  createDraft({ templateKey, ownerId, ownerName, protagonist }) {
-    const t = this.template(templateKey);
-    if (!t) throw new Error(`unknown template ${templateKey}`);
+  /**
+   * 建立草稿：依流程排好每一頁、填好主題台詞與預設效果。
+   * 快速驚喜除了「你的話」，其他頁直接用預設文字（標記 done），設定只問一句話。
+   */
+  createDraft({ templateKey, flow = 'classic', mode, ownerId, ownerName, protagonist }) {
+    const f = FLOWS[flow] || FLOWS.classic;
+    const th = theme(templateKey);
+    const isQuick = flow === 'quick';
     const r = this.db
       .prepare(
-        `INSERT INTO rituals (template_key, owner_id, owner_name, protagonist, status, created_at)
-         VALUES (?, ?, ?, ?, 'draft', ?)`,
+        `INSERT INTO rituals (template_key, flow, mode, owner_id, owner_name, protagonist, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'draft', ?)`,
       )
-      .run(templateKey, ownerId, ownerName, protagonist, Date.now());
+      .run(th.key, flow, mode || (isQuick ? 'quick' : 'full'), ownerId, ownerName, protagonist, Date.now());
     const id = Number(r.lastInsertRowid);
-    const ins = this.db.prepare('INSERT INTO ritual_pages (ritual_id, ord, kind, text) VALUES (?, ?, ?, ?)');
-    t.pages.forEach((p, i) => ins.run(id, (i + 1) * 10, p.kind, p.script ? fillScript(p.script, protagonist) : null));
+    const ins = this.db.prepare('INSERT INTO ritual_pages (ritual_id, ord, kind, text, fx, status) VALUES (?, ?, ?, ?, ?, ?)');
+    f.pages.forEach((p, i) => {
+      const script = p.text ?? th[p.kind];
+      const status = isQuick && p.kind !== 'words' ? 'done' : 'pending';
+      ins.run(id, (i + 1) * 10, p.kind, script ? fillScript(script, protagonist) : null, JSON.stringify(defaultFx(flow, th.key, p.kind)), status);
+    });
     return id;
   }
 
@@ -44,23 +53,49 @@ export class SurpriseStore {
     return this.db.prepare('SELECT * FROM ritual_pages WHERE id = ?').get(pageId);
   }
 
-  /** 在「錄音或影片」之前加一頁（孩子的話、另一半的話） */
+  /**
+   * 在流程指定的位置之前加一頁（孩子的話、家人接力、另一半的話）：
+   * 經典驚喜加在「錄音或影片」之前，家人接力加在「大合照」之前，其他流程加在結尾之前。
+   */
   addPageBeforeMedia(ritualId, kind, speaker) {
-    const media = this.db.prepare("SELECT ord FROM ritual_pages WHERE ritual_id = ? AND kind = 'media'").get(ritualId);
-    const before = media ? media.ord : 1000;
-    const last = this.db
-      .prepare('SELECT MAX(ord) AS o FROM ritual_pages WHERE ritual_id = ? AND ord < ?')
-      .get(ritualId, before).o;
+    const r = this.ritual(ritualId);
+    const anchorKind = FLOWS[r.flow]?.memberAnchor || 'media';
+    const anchor =
+      this.db.prepare('SELECT ord FROM ritual_pages WHERE ritual_id = ? AND kind = ? ORDER BY ord LIMIT 1').get(ritualId, anchorKind) ||
+      this.db.prepare("SELECT ord FROM ritual_pages WHERE ritual_id = ? AND kind = 'ending' ORDER BY ord LIMIT 1").get(ritualId);
+    const before = anchor ? anchor.ord : 1000;
+    const last = this.db.prepare('SELECT MAX(ord) AS o FROM ritual_pages WHERE ritual_id = ? AND ord < ?').get(ritualId, before).o ?? 0;
     const ord = (last + before) / 2;
-    const r = this.db
-      .prepare('INSERT INTO ritual_pages (ritual_id, ord, kind, speaker) VALUES (?, ?, ?, ?)')
-      .run(ritualId, ord, kind, speaker);
-    return Number(r.lastInsertRowid);
+    const fx = JSON.stringify(defaultFx(r.flow, r.template_key, kind));
+    const res = this.db
+      .prepare('INSERT INTO ritual_pages (ritual_id, ord, kind, speaker, fx) VALUES (?, ?, ?, ?, ?)')
+      .run(ritualId, ord, kind, speaker, fx);
+    return Number(res.lastInsertRowid);
   }
 
-  /** 在「你的話」之後、「錄音或影片」之前加一頁孩子的話 */
+  /** 孩子的話（經典驚喜）或家人接力的一頁 */
   addChildPage(ritualId, childName) {
     return this.addPageBeforeMedia(ritualId, 'child', childName);
+  }
+
+  /** 改某一頁的某種效果（文字動畫、照片呈現、畫面點綴、音樂音效） */
+  setPageFx(pageId, kind, value) {
+    const p = this.page(pageId);
+    if (!p) return;
+    let fx = {};
+    try {
+      fx = JSON.parse(p.fx || '{}');
+    } catch {}
+    fx[kind] = value;
+    this.updatePage(pageId, { fx: JSON.stringify(fx) });
+  }
+
+  removePageMedia(pageId, index) {
+    const p = this.page(pageId);
+    const list = JSON.parse(p.media || '[]');
+    const [gone] = list.splice(index, 1);
+    this.updatePage(pageId, { media: JSON.stringify(list) });
+    return gone;
   }
 
   /** 下一個還沒處理的頁；status = pending 或 later（稍後再錄），可排除已看過的頁 */
@@ -72,7 +107,7 @@ export class SurpriseStore {
   }
 
   updatePage(pageId, fields) {
-    const allowed = ['text', 'speaker', 'recorder', 'voice_clip_id', 'media', 'status'];
+    const allowed = ['text', 'speaker', 'recorder', 'voice_clip_id', 'media', 'status', 'fx'];
     const keys = Object.keys(fields).filter((k) => allowed.includes(k));
     if (!keys.length) return;
     this.db
@@ -88,11 +123,9 @@ export class SurpriseStore {
     return list.length;
   }
 
-  /** 還沒錄音的頁（播放時只顯示文字、不出聲） */
+  /** 說好「稍後再錄」但還沒錄的頁（播放時只顯示文字）；刻意選「只顯示文字」的不算 */
   missingVoicePages(ritualId) {
-    return this.pages(ritualId).filter(
-      (p) => ['preview', 'title', 'words', 'child', 'ending'].includes(p.kind) && !p.voice_clip_id && p.status !== 'skipped',
-    );
+    return this.pages(ritualId).filter((p) => p.status === 'later' && !p.voice_clip_id);
   }
 
   schedule(ritualId, at) {

@@ -96,11 +96,27 @@ CREATE TABLE IF NOT EXISTS voice_clips (
 );
 `;
 
+/** 舊資料庫補上新欄位（CREATE TABLE IF NOT EXISTS 不會幫已存在的表加欄位） */
+const COLUMNS = [
+  ['ritual_pages', 'recorder', 'TEXT'],
+  ['ritual_pages', 'fx', 'TEXT'], // JSON：{ text, photo, deco, sound } 這一頁的效果
+  ['rituals', 'mode', "TEXT NOT NULL DEFAULT 'full'"], // quick | full
+  ['rituals', 'flow', "TEXT NOT NULL DEFAULT 'classic'"], // quick | classic | timemachine | treasure | relay | award
+];
+
+function migrate(db) {
+  for (const [table, col, type] of COLUMNS) {
+    const has = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col);
+    if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${type}`);
+  }
+}
+
 export function openDb(dataDir) {
   fs.mkdirSync(dataDir, { recursive: true });
   const db = new DatabaseSync(path.join(dataDir, 'board.sqlite'));
   db.exec('PRAGMA journal_mode = WAL;');
   db.exec(SCHEMA);
+  migrate(db);
   return db;
 }
 
@@ -108,5 +124,6 @@ export function openDb(dataDir) {
 export function openMemoryDb() {
   const db = new DatabaseSync(':memory:');
   db.exec(SCHEMA);
+  migrate(db);
   return db;
 }

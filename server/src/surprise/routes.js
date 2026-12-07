@@ -10,7 +10,16 @@ export function surpriseRouter(ctx) {
   const urls = {
     file: (name) => `/media/file/${encodeURIComponent(name)}?token=${encodeURIComponent(token)}`,
     photo: (id) => `/media/photo/${encodeURIComponent(id)}?token=${encodeURIComponent(token)}`,
+    music: (name) => `/media/music/${encodeURIComponent(name)}?token=${encodeURIComponent(token)}`,
   };
+
+  // 自己的驚喜音樂（data/music）
+  r.get('/media/music/:name', (req, res) => {
+    const given = req.query.token || req.get('x-board-token');
+    if (token && given !== token) return res.sendStatus(401);
+    const p = ctx.music?.resolve(req.params.name);
+    p ? res.sendFile(p) : res.sendStatus(404);
+  });
 
   r.use('/api/surprise', (req, res, next) => {
     const given = req.query.token || req.get('x-board-token');
@@ -57,6 +66,7 @@ export function mobileRouter(ctx) {
       engine.playerData(req.ritual.id, {
         file: (name) => `${base}/file/${encodeURIComponent(name)}`,
         photo: (id) => `${base}/photo/${encodeURIComponent(id)}`,
+        music: (name) => `${base}/music/${encodeURIComponent(name)}`,
       }),
     );
   });
@@ -64,6 +74,12 @@ export function mobileRouter(ctx) {
     const used = JSON.stringify(engine.playerData(req.ritual.id, { file: (n) => n, photo: (i) => i }));
     if (!used.includes(`"${req.params.name}"`)) return res.sendStatus(404);
     const p = media.resolve(req.params.name);
+    p ? res.sendFile(p) : res.sendStatus(404);
+  });
+  r.get('/:t/music/:name', ritualFor, (req, res) => {
+    const used = JSON.stringify(engine.playerData(req.ritual.id, { file: (n) => n, photo: (i) => i, music: (n) => `music:${n}` }));
+    if (!used.includes(`"music:${req.params.name}"`)) return res.sendStatus(404);
+    const p = ctx.music?.resolve(req.params.name);
     p ? res.sendFile(p) : res.sendStatus(404);
   });
   r.get('/:t/photo/:id', ritualFor, async (req, res) => {

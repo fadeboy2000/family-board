@@ -1,4 +1,4 @@
-import { PAGE_LABEL } from './templates.js';
+import { PAGE_LABEL, pageFx, pageLabel } from './templates.js';
 import { formatTime } from '../time.js';
 
 /**
@@ -8,8 +8,9 @@ import { formatTime } from '../time.js';
  *               due →(2 小時沒人按)→ waiting_tv →(下次開電視)→ due
  */
 export class SurpriseEngine {
-  constructor({ store, hub, rules, photos = null, notify = null }) {
+  constructor({ store, hub, rules, photos = null, notify = null, music = null }) {
     this.store = store;
+    this.music = music;
     this.hub = hub;
     this.rules = rules;
     this.photos = photos;
@@ -112,35 +113,61 @@ export class SurpriseEngine {
     return true;
   }
 
-  /** 播放器要的資料。urls 提供 { file(name), photo(id) } */
+  /** 播放器要的資料。urls 提供 { file(name), photo(id), music(name) } */
   playerData(id, urls) {
     const r = this.store.ritual(id);
     if (!r) return null;
-    const pages = this.store.pages(id).filter((p) => p.status !== 'skipped');
+    const pages = this.store.pages(id).filter((p) => p.status !== 'skipped' && p.status !== 'invited');
     const out = [];
+    let clueNo = 0;
+    const mediaUrl = (m) => (m.photoId ? urls.photo(m.photoId) : urls.file(m.file));
     for (const p of pages) {
       const clip = p.voice_clip_id ? this.store.clip(p.voice_clip_id) : null;
       const voice = clip ? { url: urls.file(clip.file), durationMs: clip.duration_ms, speaker: clip.speaker } : null;
       const media = JSON.parse(p.media || '[]');
+      const fx = pageFx(p, r.flow, r.template_key);
+      if (fx.sound?.startsWith('mp3:')) {
+        const name = fx.sound.slice(4);
+        if (this.music?.resolve(name) && urls.music) fx.soundUrl = urls.music(name);
+        else fx.sound = 'none'; // 檔案被刪了就安靜播
+      }
+      const base = { kind: p.kind, fx, label: pageLabel(p, r.flow) };
+
       if (p.kind === 'montage') {
-        const photos = media.map((m) => (m.photoId ? urls.photo(m.photoId) : urls.file(m.file)));
+        const photos = media.filter((m) => m.type !== 'video').map(mediaUrl);
         if (this.photos && r.protagonist) {
           for (const ph of this.photos.byPerson(r.protagonist, Math.max(0, 12 - photos.length))) photos.push(urls.photo(ph.id));
         }
-        if (photos.length) out.push({ kind: 'montage', photos });
+        if (photos.length) out.push({ ...base, photos });
+        continue;
+      }
+      if (p.kind === 'timeline') {
+        const items = (this.photos?.onThisDay(r.scheduled_at || Date.now()) || []).map((x) => ({ url: urls.photo(x.id), label: String(x.year) }));
+        for (const m of media) items.push({ url: mediaUrl(m), label: '最近' });
+        if (items.length) out.push({ ...base, items });
         continue;
       }
       if (p.kind === 'media') {
-        for (const m of media) out.push({ kind: m.type === 'video' ? 'video' : 'audio', url: urls.file(m.file), speaker: p.speaker });
+        for (const m of media) out.push({ kind: m.type === 'video' ? 'video' : 'audio', url: urls.file(m.file), speaker: p.speaker, fx: {} });
+        continue;
+      }
+      if (p.kind === 'reveal') {
+        const photos = media.filter((m) => m.type !== 'video').map(mediaUrl);
+        const video = media.find((m) => m.type === 'video');
+        out.push({ ...base, text: p.text, photos, video: video ? urls.file(video.file) : null, voice });
         continue;
       }
       if (!p.text && !voice) continue;
-      out.push({ kind: p.kind, text: p.text, speaker: voice?.speaker || p.speaker, voice });
+      const page = { ...base, text: p.text, speaker: voice?.speaker || p.speaker, voice };
+      if (p.kind === 'clue') page.n = ++clueNo;
+      out.push(page);
     }
     return {
       id: r.id,
       protagonist: r.protagonist,
       template: r.template_key,
+      flow: r.flow,
+      mode: r.mode,
       rules: { childTextLeadMs: this.rules.childTextLeadMs, pageTailMs: this.rules.pageTailMs },
       pages: out,
     };
