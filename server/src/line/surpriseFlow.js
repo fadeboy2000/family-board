@@ -1,8 +1,25 @@
 import { text } from './client.js';
-import { PAGE_LABEL, REUSABLE_VOICE } from '../surprise/templates.js';
+import {
+  PAGE_LABEL,
+  REUSABLE_VOICE,
+  THEMES as THEME_LIST,
+  FLOWS,
+  FULL_FLOWS,
+  FX_OPTIONS,
+  TEXT_KINDS,
+  PHOTO_KINDS,
+  fxName,
+  pageFx,
+  pageLabel,
+} from '../surprise/templates.js';
 import { parseWhen, formatTime } from '../time.js';
 
-const THEMES = { 生日: 'birthday', 表揚: 'praise', 紀念日: 'anniversary', 自訂: 'custom' };
+const THEMES = Object.fromEntries(THEME_LIST.map((t) => [t.name, t.key]));
+/** 頁面種類可以調的效果（影片、錄音頁沒有） */
+const FX_KINDS_FOR = (kind) =>
+  [TEXT_KINDS.has(kind) && 'text', PHOTO_KINDS.has(kind) && 'photo', kind !== 'media' && 'deco', kind !== 'media' && 'sound'].filter(Boolean);
+/** 確認文字的頁：預告、標題、結尾（之後選聲音），懸念、獎項（不錄音） */
+const TEXT_CONFIRM = new Set(['preview', 'title', 'ending', 'suspense', 'award']);
 const short = (s, n) => (s && s.length > n ? `${s.slice(0, n - 1)}…` : s || '');
 
 /**
@@ -11,8 +28,10 @@ const short = (s, n) => (s && s.length > n ? `${s.slice(0, n - 1)}…` : s || ''
  * 方法回傳要回覆的訊息陣列（由 bot 送出），回傳 null 表示這則訊息不歸它管。
  */
 export class SurpriseFlow {
-  constructor({ store, sessions, media, config, push, download }) {
+  constructor({ store, sessions, media, config, push, download, photos = () => null, music = null }) {
     this.store = store;
+    this.photos = photos; // () => PhotoService（相簿可能還在建立索引）
+    this.music = music;
     this.sessions = sessions;
     this.media = media;
     this.config = config;
@@ -47,7 +66,7 @@ export class SurpriseFlow {
   }
 
   #fresh(user) {
-    const s = { flow: 'surprise', step: 'theme' };
+    const s = { flow: 'surprise', step: 'mode' };
     this.sessions.set(user.id, s);
     return this.#prompt(user, s, '來準備一份驚喜！');
   }
@@ -59,6 +78,16 @@ export class SurpriseFlow {
     if (t === '#取消') return this.#cancel(user, s);
 
     switch (s.step) {
+      case 'mode': {
+        if (/快速/.test(t)) return this.#pickMode(user, s, 'quick');
+        if (/完整/.test(t)) return this.#pickMode(user, s, 'full');
+        return this.#prompt(user, s, '請點下面的按鈕：');
+      }
+      case 'flow': {
+        const key = FULL_FLOWS.find((k) => t.includes(FLOWS[k].name));
+        if (!key) return this.#prompt(user, s, '請點下面的流程：');
+        return this.#pickFlow(user, s, key);
+      }
       case 'theme': {
         const key = THEMES[t];
         if (!key) return this.#prompt(user, s, '請點下面的主題：');
@@ -69,6 +98,7 @@ export class SurpriseFlow {
       case 'protagonist': {
         s.ritualId = this.store.createDraft({
           templateKey: s.templateKey,
+          flow: s.flowKey || 'classic',
           ownerId: user.id,
           ownerName: user.name,
           protagonist: t,
@@ -84,13 +114,25 @@ export class SurpriseFlow {
         }
         this.store.setWhen(s.ritualId, at);
         if (s.inReview) return this.#review(user, s, `好的，改成 ${formatTime(at)} 播放。`);
-        s.step = 'children';
-        s.children = [];
-        return this.#save(user, s, `好的，${formatTime(at)} 播放。`);
+        const lead = `好的，${formatTime(at)} 播放。`;
+        const members = FLOWS[this.store.ritual(s.ritualId).flow]?.members;
+        if (members) {
+          s.step = members === 'family' ? 'members' : 'children';
+          s.children = [];
+          return this.#save(user, s, lead);
+        }
+        return this.#advance(user, s, lead);
       }
+      case 'quick_words': {
+        this.store.updatePage(s.pageId, { text: t, speaker: user.name });
+        s.step = 'quick_rec';
+        return this.#save(user, s);
+      }
+      case 'members':
       case 'children': {
         if (t === '好了' || t === '都不用') return this.#advance(user, s);
-        if (this.config.children.includes(t) && !s.children.includes(t)) {
+        const pool = s.step === 'members' ? this.config.familyMembers : this.config.children;
+        if (pool.includes(t) && !s.children.includes(t)) {
           s.children.push(t);
           this.store.addChildPage(s.ritualId, t);
         }
@@ -119,8 +161,18 @@ export class SurpriseFlow {
         s.step = 'voice_audio';
         return this.#save(user, s);
       }
+      case 'clue_text': {
+        this.store.updatePage(s.pageId, { text: t });
+        return this.#done(user, s, s.pageId, '線索記下了。');
+      }
       case 'photos':
+      case 'timeline_photos':
+      case 'reveal_media':
         if (t === '下一步') return this.#done(user, s, s.pageId);
+        if (s.step === 'reveal_media') {
+          this.store.updatePage(s.pageId, { text: t });
+          return this.#save(user, s, '揭曉的文字改好了。');
+        }
         return this.#prompt(user, s);
       default:
         return this.#prompt(user, s, '這一步請用下面的按鈕，或直接傳檔案：');
@@ -144,6 +196,46 @@ export class SurpriseFlow {
     const page = s.pageId ? this.store.page(s.pageId) : null;
 
     switch (p.f) {
+      case 'mode':
+        return this.#pickMode(user, s, p.v === 'quick' ? 'quick' : 'full');
+      case 'flow':
+        return FLOWS[p.v] ? this.#pickFlow(user, s, p.v) : this.#prompt(user, s);
+      case 'rec':
+        // 快速驚喜：一句話要不要錄
+        if (p.v === 'yes') {
+          s.recorder = user.name;
+          s.step = 'voice_audio';
+          return this.#save(user, s);
+        }
+        return this.#done(user, s, s.pageId);
+      case 'fx':
+        s.step = 'fx_page';
+        return this.#save(user, s);
+      case 'fxpage':
+        s.fxPage = Number(p.id);
+        s.step = 'fx_kind';
+        return this.#save(user, s);
+      case 'fxkind':
+        s.fxKind = p.k;
+        s.step = 'fx_value';
+        return this.#save(user, s);
+      case 'fxset': {
+        const target = this.store.page(s.fxPage);
+        if (!target || target.ritual_id !== s.ritualId) return this.#review(user, s);
+        const all = p.all === '1' || s.fxAll;
+        s.fxAll = false;
+        const pages = all ? this.store.pages(s.ritualId).filter((x) => FX_KINDS_FOR(x.kind).includes(s.fxKind)) : [target];
+        for (const x of pages) this.store.setPageFx(x.id, s.fxKind, p.v);
+        const r = this.store.ritual(s.ritualId);
+        const where = all ? '每一頁' : `「${pageLabel(target, r.flow, r.owner_name)}」`;
+        return this.#review(user, s, `${where}的${FX_OPTIONS[s.fxKind].label}改成「${fxName(s.fxKind, p.v)}」。`);
+      }
+      case 'fxall':
+        s.fxAll = true;
+        return this.#save(user, s, '好，接下來選的音樂會套用到每一頁（影片、錄音頁除外）。');
+      case 'fxback':
+        s.fxAll = false;
+        return this.#review(user, s);
       case 'clip': {
         // 畫面文字跟著錄音的台詞走，避免念的跟顯示的不一樣
         const clip = this.store.clip(Number(p.id));
@@ -159,7 +251,8 @@ export class SurpriseFlow {
         return this.#advance(user, s, lead);
       }
       case 'textok':
-        // 確認文字，接著處理聲音
+        // 確認文字，接著處理聲音（懸念、獎項不錄音，配鼓聲與掌聲）
+        if (['suspense', 'award'].includes(page.kind)) return this.#done(user, s, page.id);
         if (['preview', 'title', 'ending'].includes(page.kind)) s.step = 'voice_choose';
         else if (page.kind === 'child' && !page.recorder) s.step = 'child_who';
         else {
@@ -168,7 +261,7 @@ export class SurpriseFlow {
         }
         return this.#save(user, s);
       case 'edittext':
-        s.step = page.kind === 'words' ? 'words_text' : page.kind === 'child' ? 'child_text' : 'text_confirm';
+        s.step = { words: 'words_text', child: 'child_text', clue: 'clue_text' }[page.kind] || 'text_confirm';
         return this.#save(user, s);
       case 'droppage':
         this.store.updatePage(s.pageId, { status: 'skipped', voice_clip_id: null });
@@ -209,6 +302,12 @@ export class SurpriseFlow {
         this.store.updatePage(s.pageId, { recorder: p.v });
         s.step = 'child_text';
         return this.#save(user, s);
+      }
+      case 'delmedia': {
+        // 照片、影片傳錯了可以拿掉
+        const gone = this.store.removePageMedia(s.pageId, Number(p.i));
+        if (gone?.file) this.media.remove(gone.file);
+        return this.#prompt(user, s, gone ? '拿掉了。' : '');
       }
       case 'use':
         this.store.updatePage(s.pageId, { voice_clip_id: s.lastClip, status: 'done' });
@@ -256,24 +355,46 @@ export class SurpriseFlow {
 
   async onImage(user, messageId) {
     const s = this.active(user.id);
-    if (!s || s.step !== 'photos') return null;
+    if (!s || !['photos', 'timeline_photos', 'reveal_media'].includes(s.step)) return null;
     const { buffer, contentType } = await this.download(messageId);
     const file = this.media.save(buffer, contentType || 'image/jpeg', 'surprise');
     const n = this.store.addPageMedia(s.pageId, { file });
-    return [text(`已加入第 ${n} 張照片。還有就繼續傳，好了按「下一步」。`, [{ label: '下一步', text: '下一步' }])];
+    return [
+      text(`已加入第 ${n} 張照片。還有就繼續傳，好了按「下一步」。`, [
+        { label: '下一步', text: '下一步' },
+        { label: '拿掉剛剛那張', data: `f=delmedia&i=${n - 1}` },
+      ]),
+    ];
   }
 
   async onVideo(user, messageId, kind = 'video') {
     const s = this.active(user.id);
-    if (!s || s.step !== 'media') return null;
+    if (!s || !(s.step === 'media' || (s.step === 'reveal_media' && kind === 'video'))) return null;
     const { buffer, contentType } = await this.download(messageId);
     const file = this.media.save(buffer, contentType || (kind === 'video' ? 'video/mp4' : 'audio/m4a'), 'surprise');
     this.store.addPageMedia(s.pageId, { file, type: kind });
+    if (s.step === 'reveal_media') return this.#prompt(user, s, '影片收到了，揭曉時會播放。');
     this.store.updatePage(s.pageId, { speaker: user.name });
     return this.#done(user, s, s.pageId, '收到，已加進驚喜。');
   }
 
   // ---------- 內部 ----------
+
+  #pickMode(user, s, mode) {
+    if (mode === 'quick') {
+      s.flowKey = 'quick';
+      s.step = 'theme';
+      return this.#save(user, s, '⚡ 快速驚喜：問 4 件事就好。');
+    }
+    s.step = 'flow';
+    return this.#save(user, s);
+  }
+
+  #pickFlow(user, s, key) {
+    s.flowKey = key;
+    s.step = 'theme';
+    return this.#save(user, s, `${FLOWS[key].icon} ${FLOWS[key].name}`);
+  }
 
   #save(user, s, lead = '') {
     this.sessions.set(user.id, s);
@@ -293,20 +414,32 @@ export class SurpriseFlow {
     }
     const page = this.store.nextOpenPage(s.ritualId, 'pending');
     if (!page) return this.#review(user, s, lead);
+    const r = this.store.ritual(s.ritualId);
     s.pageId = page.id;
     s.recorder = page.recorder || (page.kind === 'words' ? page.speaker : null);
-    if (['preview', 'title', 'ending'].includes(page.kind)) s.step = 'text_confirm';
+    if (TEXT_CONFIRM.has(page.kind)) s.step = 'text_confirm';
     else if (page.kind === 'montage') s.step = 'photos';
+    else if (page.kind === 'timeline') s.step = 'timeline_photos';
+    else if (page.kind === 'reveal') s.step = 'reveal_media';
+    else if (page.kind === 'clue') s.step = 'clue_text';
     else if (page.kind === 'media') s.step = 'media';
-    else if (page.kind === 'words') s.step = page.text && s.editing !== page.id ? 'voice_audio' : 'words_text';
-    else if (page.kind === 'child') {
+    else if (page.kind === 'words') {
+      if (r.flow === 'quick') s.step = page.text && s.editing !== page.id ? 'quick_rec' : 'quick_words';
+      else s.step = page.text && s.editing !== page.id ? 'voice_audio' : 'words_text';
+    } else if (page.kind === 'child') {
+      // 家人接力裡自己那一頁：不用問誰錄
+      if (page.speaker === user.name && !page.recorder) {
+        this.store.updatePage(page.id, { recorder: user.name });
+        s.recorder = user.name;
+      }
       if (s.editing === page.id) s.step = 'child_text';
-      else s.step = page.text ? 'voice_audio' : 'child_who';
+      else if (page.text) s.step = 'voice_audio';
+      else s.step = s.recorder ? 'child_text' : 'child_who';
     }
     return this.#save(user, s, lead);
   }
 
-  /** 排程前的總覽：每頁的文字與錄音一目了然，點哪頁就改哪頁 */
+  /** 排程前的總覽：每頁的文字、錄音與效果一目了然，點哪頁就改哪頁 */
   #review(user, s, lead = '') {
     s.step = 'review';
     s.inReview = false;
@@ -315,32 +448,70 @@ export class SurpriseFlow {
     this.sessions.set(user.id, s);
     const r = this.store.ritual(s.ritualId);
     const pages = this.store.pages(r.id);
-    const lines = [];
+    const f = FLOWS[r.flow] || FLOWS.classic;
+    const lines = [`${f.icon} ${f.name}`];
     const quick = [{ label: '確認，就這樣', data: 'f=confirm', display: '確認' }];
     if (r.scheduled_at) lines.push(`播放時間：${formatTime(r.scheduled_at)}`);
     quick.push({ label: '改播放時間', data: 'f=edittime' });
+    quick.push({ label: '改特效或音樂', data: 'f=fx', display: '改特效或音樂' });
     let n = 0;
     for (const p of pages) {
       n++;
-      const label = p.kind === 'child' ? `${p.speaker}的話` : p.kind === 'words' && p.speaker && p.speaker !== user.name ? `${p.speaker}的話` : PAGE_LABEL[p.kind];
+      const label = pageLabel(p, r.flow, r.owner_name);
       let desc;
       if (p.status === 'skipped') desc = '（拿掉了）';
       else if (p.status === 'invited') desc = '（等對方回覆）';
-      else if (p.kind === 'montage') {
-        const extra = JSON.parse(p.media || '[]').length;
-        desc = `自動放入${r.protagonist}的照片${extra ? `＋你傳的 ${extra} 張` : ''}`;
-      } else if (p.kind === 'media') {
+      else if (p.kind === 'montage' || p.kind === 'timeline' || p.kind === 'reveal') desc = this.#photoDesc(r, p);
+      else if (p.kind === 'media') {
         const m = JSON.parse(p.media || '[]').length;
         desc = m ? `${m} 段` : '（沒有）';
+      } else if (p.kind === 'clue' || p.kind === 'suspense' || p.kind === 'award') {
+        desc = `「${short(p.text || '', 24)}」`;
       } else {
         const clip = p.voice_clip_id ? this.store.clip(p.voice_clip_id) : null;
         const voice = clip ? `🎙${clip.speaker}` : p.status === 'later' ? '🎙稍後再錄' : '（只顯示文字）';
         desc = `「${short(p.text || '', 24)}」${voice}`;
       }
       lines.push(`${n}. ${label}：${desc}`);
+      if (p.status !== 'skipped' && p.status !== 'invited' && p.kind !== 'media') lines.push(`　${this.#fxDesc(r, p)}`);
       if (p.status !== 'invited' && quick.length < 13) quick.push({ label: `改第${n}頁 ${short(label, 8)}`, data: `f=editpage&id=${p.id}`, display: `改第${n}頁` });
     }
     return [text([lead, '請確認每一頁的內容：', ...lines].filter(Boolean).join('\n'), quick)];
+  }
+
+  /** 照片類的頁：誠實說明會放哪些照片 */
+  #photoDesc(r, p) {
+    const media = JSON.parse(p.media || '[]');
+    const mine = media.filter((m) => m.type !== 'video').length;
+    const video = media.some((m) => m.type === 'video');
+    if (p.kind === 'timeline') {
+      const auto = this.photos()?.onThisDay(r.scheduled_at || Date.now()) || [];
+      const years = [...new Set(auto.map((x) => x.year))];
+      const parts = [];
+      if (auto.length) parts.push(`往年同一天 ${auto.length} 張（${years[0]}–${years.at(-1)}）`);
+      if (mine) parts.push(`你傳的 ${mine} 張`);
+      return parts.join('＋') || '（沒有照片，這頁會略過）';
+    }
+    if (p.kind === 'reveal') {
+      const parts = [`「${short(p.text || '', 16)}」`];
+      if (mine) parts.push(`${mine} 張照片`);
+      if (video) parts.push('影片');
+      return parts.join('＋');
+    }
+    const auto = r.protagonist ? this.photos()?.byPerson(r.protagonist, 12).length || 0 : 0;
+    const parts = [];
+    if (auto) parts.push(`相簿裡${r.protagonist}的照片 ${auto} 張`);
+    if (mine) parts.push(`你傳的 ${mine} 張`);
+    return parts.join('＋') || '（沒有照片，這頁會略過）';
+  }
+
+  #fxDesc(r, p) {
+    const fx = pageFx(p, r.flow, r.template_key);
+    const icons = { text: '✨', photo: '🖼', deco: '🎉', sound: '🎵' };
+    return FX_KINDS_FOR(p.kind)
+      .filter((k) => fx[k] && !(k === 'deco' && fx[k] === 'none') && !(k === 'sound' && fx[k] === 'none'))
+      .map((k) => `${icons[k]}${fxName(k, fx[k])}`)
+      .join(' ');
   }
 
   #finish(user, s, lead = '') {
@@ -350,7 +521,8 @@ export class SurpriseFlow {
     this.sessions.clear(user.id);
     const missing = this.store.missingVoicePages(r.id);
     const fresh = this.store.ritual(r.id);
-    const lines = [`${lead}設定完成！${formatTime(at)} 在電視上播放。`.trim()];
+    const f = FLOWS[r.flow] || FLOWS.classic;
+    const lines = [`${lead}設定完成！${f.icon} ${f.name}，${formatTime(at)} 在電視上播放。`.trim()];
     if (missing.length) {
       const names = missing.map((p) => (p.kind === 'child' ? `${p.speaker}的話` : PAGE_LABEL[p.kind])).join('、');
       lines.push(`還沒錄音：${names}。沒錄的頁只顯示文字；播放前 1 小時會再提醒。`);
@@ -400,12 +572,44 @@ export class SurpriseFlow {
     const parents = this.config.line.family.map((f) => f.name);
 
     switch (s.step) {
+      case 'mode':
+        return [
+          text(L('要準備哪一種？\n⚡ 快速驚喜：主題、主角、時間、一句話，1 分鐘設定完，特效音樂自動配好。\n🎬 完整流程：選播放流程，每一頁的文字、錄音、照片、特效都可以調。'), [
+            { label: '⚡ 快速驚喜', data: 'f=mode&v=quick', display: '快速驚喜' },
+            { label: '🎬 完整流程', data: 'f=mode&v=full', display: '完整流程' },
+          ]),
+        ];
+      case 'flow':
+        return [
+          text(
+            L(['選一種播放流程：', ...FULL_FLOWS.map((k) => `${FLOWS[k].icon} ${FLOWS[k].name}：${FLOWS[k].desc}`)].join('\n')),
+            FULL_FLOWS.map((k) => ({ label: `${FLOWS[k].icon} ${FLOWS[k].name}`, data: `f=flow&v=${k}`, display: FLOWS[k].name })),
+          ),
+        ];
       case 'theme':
         return [text(L('這是什麼樣的驚喜？'), Object.keys(THEMES).map((k) => ({ label: k })))];
       case 'protagonist':
         return [text(L('主角是誰？點名字，或直接打字。'), members.map((m) => ({ label: m })))];
       case 'when':
         return [text(L('什麼時候在電視上播放？\n例如「今晚 8 點」「2 小時後」「12/5 20:00」'))];
+      case 'quick_words':
+        return [text(L(`想對${who || '主角'}說的一句話？直接打字，這就是畫面上顯示的文字。`))];
+      case 'quick_rec':
+        return [
+          text(L(`畫面會顯示：「${page.text}」\n要不要也錄成你的聲音？`), [
+            { label: '要，我來錄', data: 'f=rec&v=yes' },
+            { label: '不用，顯示文字就好', data: 'f=rec&v=no', display: '不用錄' },
+          ]),
+        ];
+      case 'members': {
+        const pool = this.config.familyMembers.filter((c) => c !== who && !s.children?.includes(c));
+        return [
+          text(L(`家人接力：誰要對${who}說一段話？依點的順序播放，好了按「好了」。\n已加入：${s.children?.join('→') || '（還沒有）'}`), [
+            ...pool.slice(0, 12).map((c) => ({ label: c })),
+            { label: s.children?.length ? '好了' : '都不用', text: s.children?.length ? '好了' : '都不用' },
+          ]),
+        ];
+      }
       case 'children': {
         const kids = this.config.children.filter((c) => c !== who && !s.children?.includes(c));
         return [
@@ -415,13 +619,82 @@ export class SurpriseFlow {
           ]),
         ];
       }
-      case 'text_confirm':
+      case 'text_confirm': {
+        const hint = page.kind === 'award' ? '\n（這是獎項名稱，會印在獎狀上）' : page.kind === 'suspense' ? '\n（配鼓聲，製造懸念）' : '';
         return [
-          text(L(`【${PAGE_LABEL[page.kind]}】畫面會顯示：\n「${page.text || ''}」\n可以直接用，或打字換成你要的文字。`), [
+          text(L(`【${pageLabel(page, r.flow, r.owner_name)}】畫面會顯示：\n「${page.text || ''}」${hint}\n可以直接用，或打字換成你要的文字。`), [
             { label: '用這段文字', data: 'f=textok' },
             { label: '拿掉這一頁', data: 'f=droppage' },
           ]),
         ];
+      }
+      case 'clue_text': {
+        const n = this.store.pages(r.id).filter((x) => x.kind === 'clue' && x.ord <= page.ord).length;
+        const quick = [];
+        if (page.text && !/：$/.test(page.text)) quick.push({ label: '文字不變', data: 'f=skip' });
+        quick.push({ label: '拿掉這個線索', data: 'f=droppage' });
+        return [
+          text(L(`【線索 ${n}】請打出第 ${n} 個線索，例如「去看看冰箱最上層」「它藏在會發出聲音的地方」。\n播放時會停在這頁，按 OK 才看下一個。${page.text && !/：$/.test(page.text) ? `\n目前：「${page.text}」` : ''}`), quick),
+        ];
+      }
+      case 'reveal_media': {
+        const m = JSON.parse(page.media || '[]');
+        const quick = [{ label: '下一步', text: '下一步' }];
+        if (m.length) quick.push({ label: '拿掉最後一個', data: `f=delmedia&i=${m.length - 1}` });
+        return [
+          text(L(`【揭曉】畫面會顯示：「${page.text}」，打字可以換掉。\n接著傳答案的照片或影片（例如禮物、要去的地方），目前 ${m.length} 個；好了按「下一步」。`), quick),
+        ];
+      }
+      case 'timeline_photos': {
+        const auto = this.photos()?.onThisDay(r.scheduled_at || Date.now()) || [];
+        const md = new Intl.DateTimeFormat('zh-TW', { month: 'numeric', day: 'numeric', timeZone: 'Asia/Taipei' }).format(new Date(r.scheduled_at || Date.now()));
+        const years = [...new Set(auto.map((x) => x.year))];
+        const found = auto.length
+          ? `相簿裡找到往年 ${md} 拍的照片 ${auto.length} 張（${years.join('、')}），會依年份倒帶播放。`
+          : `相簿裡往年 ${md} 沒有照片。`;
+        const mine = JSON.parse(page.media || '[]').length;
+        return [
+          text(L(`【時光機】${found}\n也可以傳照片加在最後${mine ? `（已傳 ${mine} 張）` : ''}；${auto.length || mine ? '好了按「下一步」。' : '不傳的話這頁會略過。'}`), [
+            { label: '下一步', text: '下一步' },
+          ]),
+        ];
+      }
+      case 'fx_page': {
+        const pages = this.store.pages(r.id).filter((x) => x.status !== 'skipped' && x.status !== 'invited' && x.kind !== 'media');
+        return [
+          text(L('要改哪一頁的特效或音樂？'), [
+            ...pages.slice(0, 12).map((x, i) => ({ label: `${i + 1}. ${short(pageLabel(x, r.flow, r.owner_name), 14)}`, data: `f=fxpage&id=${x.id}`, display: pageLabel(x, r.flow, r.owner_name) })),
+            { label: '回總覽', data: 'f=fxback' },
+          ]),
+        ];
+      }
+      case 'fx_kind': {
+        const target = this.store.page(s.fxPage);
+        const fx = pageFx(target, r.flow, r.template_key);
+        const kinds = FX_KINDS_FOR(target.kind);
+        return [
+          text(
+            L([`【${pageLabel(target, r.flow, r.owner_name)}】目前：`, ...kinds.map((k) => `${FX_OPTIONS[k].label}：${fxName(k, fx[k]) || '無'}`), '要改哪一項？'].join('\n')),
+            [...kinds.map((k) => ({ label: FX_OPTIONS[k].label, data: `f=fxkind&k=${k}` })), { label: '回總覽', data: 'f=fxback' }],
+          ),
+        ];
+      }
+      case 'fx_value': {
+        const target = this.store.page(s.fxPage);
+        const k = s.fxKind;
+        const opts = Object.entries(FX_OPTIONS[k].options).map(([v, name]) => ({ label: name, data: `f=fxset&v=${v}` }));
+        let extra = '';
+        if (k === 'sound') {
+          const mine = this.music?.list() || [];
+          for (const f of mine.slice(0, Math.max(0, 11 - opts.length))) opts.push({ label: short(`🎵${f.replace(/\.[^.]+$/, '')}`, 20), data: `f=fxset&v=${encodeURIComponent(`mp3:${f}`)}`, display: f });
+          extra = mine.length
+            ? '\n🎵 開頭的是 NAS「music」資料夾裡你自己的音樂。'
+            : '\n想用自己的音樂：把 MP3 放進 NAS 的 docker/family-board/data/music 資料夾，就會出現在這裡。';
+          if (!s.fxAll) opts.push({ label: '整份都用同一首', data: 'f=fxall', display: '整份都用同一首' });
+        }
+        if (k === 'text') extra = '\n淡入、逐句亮起適合長句；打字機、逐字彈跳、放大登場、霓虹閃爍適合短句；手寫描繪適合溫馨的話。';
+        return [text(L(`【${pageLabel(target, r.flow, r.owner_name)}】${FX_OPTIONS[k].label}要換成？${extra}`), opts.slice(0, 13))];
+      }
       case 'voice_choose': {
         const clips = this.store.matchingClips({ purpose: page.kind, templateKey: r.template_key, protagonist: who, limit: 7 });
         const quick = [];
@@ -451,12 +724,15 @@ export class SurpriseFlow {
       }
       case 'voice_confirm':
         return [text(L('要用剛剛這段嗎？'), [{ label: '用這段', data: 'f=use' }, { label: '重錄', data: 'f=redo' }])];
-      case 'photos':
-        return [
-          text(L(`【照片】會自動放入${who}的人物相簿照片。也可以現在傳照片進來，好了按「下一步」。`), [
-            { label: '下一步', text: '下一步' },
-          ]),
-        ];
+      case 'photos': {
+        const auto = who ? this.photos()?.byPerson(who, 12).length || 0 : 0;
+        const mine = JSON.parse(page.media || '[]').length;
+        const label = pageLabel(page, r.flow, r.owner_name);
+        const found = auto ? `會自動放入相簿裡標記為「${who}」的照片 ${auto} 張。也可以再傳照片加進來` : `相簿裡沒有標記「${who}」的人物照片，請傳照片進來${label === '大合照' ? '（例如全家福）' : ''}`;
+        const quick = [{ label: '下一步', text: '下一步' }];
+        if (mine) quick.push({ label: '拿掉最後一張', data: `f=delmedia&i=${mine - 1}` });
+        return [text(L(`【${label}】${found}${mine ? `（已傳 ${mine} 張）` : ''}；${auto || mine ? '好了按「下一步」。' : '不傳的話這頁會略過。'}`), quick)];
+      }
       case 'words_text': {
         const quick = [{ label: '略過', data: 'f=skip' }];
         if (s.flow === 'surprise' && this.config.line.family.length > 1) {
@@ -465,7 +741,7 @@ export class SurpriseFlow {
         }
         if (page.text) quick.unshift({ label: '文字不變', data: 'f=textok' });
         const now = page.text ? `\n目前：「${page.text}」，打字就會換掉。` : '';
-        return [text(L(`【${page.speaker && page.speaker !== user.name ? `${page.speaker}的話` : '你的話'}】請打出想對${who || '主角'}說的話，這就是畫面上顯示的文字。${now}`), quick)];
+        return [text(L(`【${pageLabel(page, r.flow, user.name)}】請打出想對${who || '主角'}說的話，這就是畫面上顯示的文字。${now}`), quick)];
       }
       case 'child_who':
         return [

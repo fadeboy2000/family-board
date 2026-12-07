@@ -9,6 +9,8 @@ import { loadConfig } from '../src/config.js';
 import { Messages } from '../src/messages.js';
 import { MediaStore } from '../src/media.js';
 import { SurpriseStore } from '../src/surprise/store.js';
+import { SurpriseEngine } from '../src/surprise/engine.js';
+import { MusicLibrary } from '../src/surprise/music.js';
 import { Sessions } from '../src/line/sessions.js';
 import { Bot } from '../src/line/bot.js';
 import { LineClient } from '../src/line/client.js';
@@ -36,7 +38,9 @@ function setup() {
     sessions: new Sessions(db),
     sign: signer('t'),
     photos: null,
+    music: new MusicLibrary(dataDir),
   };
+  ctx.engine = new SurpriseEngine({ store: ctx.store, rules: config.rules, music: ctx.music });
   const replies = [];
   const pushes = [];
   const client = {
@@ -93,6 +97,8 @@ test('驚喜完整流程：每頁先確認文字→選聲音→總覽確認→�
   ctx.store.addClip({ purpose: 'title', script: '今天是老婆大人的生日', speaker: '阿公', templateKey: 'birthday', protagonist: '老婆', file: 'old.m4a' });
 
   await say(MINA, '#驚喜');
+  await say(MINA, { postback: 'f=mode&v=full' });
+  await say(MINA, { postback: 'f=flow&v=classic' });
   await say(MINA, '生日');
   await say(MINA, '老婆');
   await say(MINA, '2 小時後');
@@ -172,6 +178,8 @@ test('驚喜完整流程：每頁先確認文字→選聲音→總覽確認→�
 test('修改已錄好的頁：可以保留原本錄音', async () => {
   const { ctx, say, last, quick } = setup();
   await say(MINA, '#驚喜');
+  await say(MINA, { postback: 'f=mode&v=full' });
+  await say(MINA, { postback: 'f=flow&v=classic' });
   await say(MINA, '表揚');
   await say(MINA, '土土');
   await say(MINA, '3 小時後');
@@ -201,6 +209,8 @@ test('修改已錄好的頁：可以保留原本錄音', async () => {
 test('邀請另一半寫一頁：推播給老婆，她的回覆成為一頁，不出現在 Mina 的流程', async () => {
   const { ctx, say, last, pushes } = setup();
   await say(MINA, '#驚喜');
+  await say(MINA, { postback: 'f=mode&v=full' });
+  await say(MINA, { postback: 'f=flow&v=classic' });
   await say(MINA, '表揚');
   await say(MINA, '哥哥');
   await say(MINA, '3 小時後');
@@ -230,6 +240,8 @@ test('邀請另一半寫一頁：推播給老婆，她的回覆成為一頁，�
 test('今天已經過了的時間會提示改說明天', async () => {
   const { say, last } = setup();
   await say(MINA, '#驚喜');
+  await say(MINA, { postback: 'f=mode&v=full' });
+  await say(MINA, { postback: 'f=flow&v=classic' });
   await say(MINA, '生日');
   await say(MINA, '老婆');
   await say(MINA, '今天 00:01');
@@ -258,4 +270,133 @@ test('聲音庫頁產生正確的表單網址', () => {
   const html = libraryPage([{ id: 3, purpose: 'title', script: '今天', speaker: '阿公', created_at: Date.now() }], ['阿公'], 'SIG');
   assert.match(html, /action="\.\/SIG\/clip\/3"/);
   assert.match(html, /src="\.\/SIG\/audio\/3"/);
+});
+
+test('快速驚喜：主題→主角→時間→一句話→要不要錄→總覽，其他頁自動配好', async () => {
+  const { ctx, say, last, quick } = setup();
+  await say(MINA, '#驚喜');
+  assert.match(last().text, /快速驚喜[\s\S]*完整流程/);
+  await say(MINA, { postback: 'f=mode&v=quick' });
+  await say(MINA, '加油');
+  await say(MINA, '哥哥');
+  await say(MINA, '2 小時後');
+  assert.match(last().text, /想對哥哥說的一句話/);
+  await say(MINA, '考試加油，你最棒');
+  assert.match(last().text, /要不要也錄成你的聲音/);
+  await say(MINA, { postback: 'f=rec&v=yes' });
+  assert.match(last().text, /請Mina念：「考試加油，你最棒」/);
+  await say(MINA, { type: 'audio', duration: 2500 });
+  await say(MINA, { postback: 'f=use' });
+  const review = last().text;
+  assert.match(review, /⚡ 快速驚喜/);
+  assert.match(review, /標題：「哥哥，加油！」（只顯示文字）/);
+  assert.match(review, /你的話：「考試加油，你最棒」🎙Mina/);
+  assert.match(review, /🎵輕快節奏/); // 加油主題的預設音樂
+  assert.ok(quick().some((a) => a.label === '改特效或音樂'));
+  await say(MINA, { postback: 'f=confirm' });
+  assert.match(last().text, /設定完成！⚡ 快速驚喜/);
+  assert.doesNotMatch(last().text, /還沒錄音/);
+  assert.equal(ctx.store.upcomingFor(MINA)[0].flow, 'quick');
+});
+
+test('改特效：選頁→選項目→選效果；音樂可整份套用同一首、可選 NAS 的 MP3', async () => {
+  const { ctx, say, last, quick } = setup();
+  fs.writeFileSync(path.join(ctx.music.dir, '我們的歌.mp3'), 'x');
+  await say(MINA, '#驚喜');
+  await say(MINA, { postback: 'f=mode&v=quick' });
+  await say(MINA, '生日');
+  await say(MINA, '老婆');
+  await say(MINA, '2 小時後');
+  await say(MINA, '生日快樂');
+  await say(MINA, { postback: 'f=rec&v=no' });
+  await say(MINA, { postback: 'f=fx' });
+  const titleBtn = quick().find((a) => a.label.includes('標題'));
+  await say(MINA, { postback: titleBtn.data });
+  assert.match(last().text, /文字動畫：放大登場/);
+  await say(MINA, { postback: 'f=fxkind&k=text' });
+  await say(MINA, { postback: 'f=fxset&v=neon' });
+  assert.match(last().text, /「標題」的文字動畫改成「霓虹閃爍」/);
+  assert.match(last().text, /✨霓虹閃爍/);
+
+  await say(MINA, { postback: 'f=fx' });
+  await say(MINA, { postback: titleBtn.data });
+  await say(MINA, { postback: 'f=fxkind&k=sound' });
+  const mine = quick().find((a) => a.label.includes('我們的歌'));
+  assert.ok(mine, '應該列出 NAS 的 MP3');
+  await say(MINA, { postback: 'f=fxall' });
+  await say(MINA, { postback: mine.data });
+  assert.match(last().text, /每一頁的音樂音效改成「🎵我們的歌」/);
+  const id = ctx.sessions.get(MINA).ritualId;
+  const sounds = ctx.store.pages(id).map((p) => JSON.parse(p.fx).sound);
+  assert.ok(sounds.every((s) => s === 'mp3:我們的歌.mp3'));
+});
+
+test('尋寶線索：三個線索→揭曉照片→結尾；播放資料帶線索編號與效果', async () => {
+  const { ctx, say, last } = setup();
+  await say(MINA, '#驚喜');
+  await say(MINA, { postback: 'f=mode&v=full' });
+  assert.match(last().text, /尋寶線索/);
+  await say(MINA, { postback: 'f=flow&v=treasure' });
+  await say(MINA, '自訂');
+  await say(MINA, '土土');
+  await say(MINA, '2 小時後');
+  await say(MINA, { postback: 'f=textok' }); // 預告
+  await say(MINA, { postback: 'f=skip' });
+  await say(MINA, { postback: 'f=textok' }); // 標題
+  await say(MINA, { postback: 'f=skip' });
+  assert.match(last().text, /【線索 1】/);
+  await say(MINA, '去看看冰箱');
+  assert.match(last().text, /【線索 2】/);
+  await say(MINA, '在會唱歌的地方');
+  await say(MINA, { postback: 'f=droppage' }); // 第三個不要
+  assert.match(last().text, /【揭曉】/);
+  await say(MINA, { type: 'image' });
+  await say(MINA, '下一步');
+  await say(MINA, { postback: 'f=textok' }); // 結尾
+  await say(MINA, { postback: 'f=skip' });
+  assert.match(last().text, /線索：「去看看冰箱」/);
+  assert.match(last().text, /線索：（拿掉了）/);
+  assert.match(last().text, /揭曉：「答案揭曉！」＋1 張照片/);
+  const id = ctx.sessions.get(MINA).ritualId;
+  const data = ctx.engine.playerData(id, { file: (n) => `/f/${n}`, photo: (i) => `/p/${i}` });
+  const clues = data.pages.filter((p) => p.kind === 'clue');
+  assert.deepEqual(clues.map((c) => c.n), [1, 2]);
+  assert.equal(clues[0].fx.text, 'type');
+  const reveal = data.pages.find((p) => p.kind === 'reveal');
+  assert.equal(reveal.photos.length, 1);
+  assert.equal(reveal.fx.sound, 'drumroll');
+});
+
+test('頒獎典禮：懸念與獎項只確認文字；頒獎詞；家人接力依點的順序加頁', async () => {
+  const { ctx, say, last } = setup();
+  await say(MINA, '#驚喜');
+  await say(MINA, { postback: 'f=mode&v=full' });
+  await say(MINA, { postback: 'f=flow&v=award' });
+  await say(MINA, '表揚');
+  await say(MINA, '哥哥');
+  await say(MINA, '2 小時後');
+  await say(MINA, { postback: 'f=textok' }); // 預告
+  await say(MINA, { postback: 'f=skip' });
+  assert.match(last().text, /【懸念】畫面會顯示：\n「接下來要頒發的是……」/);
+  await say(MINA, { postback: 'f=textok' });
+  assert.match(last().text, /【獎項】畫面會顯示：\n「哥哥最棒獎」[\s\S]*獎狀/);
+  await say(MINA, '年度最會整理房間獎');
+  await say(MINA, { postback: 'f=textok' });
+  assert.match(last().text, /【頒獎詞】/);
+
+  const relay = setup();
+  await relay.say(MINA, '#驚喜');
+  await relay.say(MINA, { postback: 'f=mode&v=full' });
+  await relay.say(MINA, { postback: 'f=flow&v=relay' });
+  await relay.say(MINA, '謝謝');
+  await relay.say(MINA, '阿嬤');
+  await relay.say(MINA, '2 小時後');
+  assert.match(relay.last().text, /家人接力/);
+  await relay.say(MINA, '土土');
+  await relay.say(MINA, 'Mina');
+  await relay.say(MINA, '好了');
+  const rid = relay.ctx.sessions.get(MINA).ritualId;
+  const kinds = relay.ctx.store.pages(rid).map((p) => (p.kind === 'child' ? p.speaker : p.kind));
+  assert.deepEqual(kinds, ['preview', 'title', '土土', 'Mina', 'montage', 'ending']);
+  assert.ok(ctx);
 });

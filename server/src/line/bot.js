@@ -24,6 +24,8 @@ export class Bot {
       config: ctx.config,
       push: (to, msgs) => client.push(to, msgs),
       download: (id) => client.content(id),
+      photos: () => ctx.photos,
+      music: ctx.music,
     });
   }
 

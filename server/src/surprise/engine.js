@@ -131,7 +131,7 @@ export class SurpriseEngine {
         if (this.music?.resolve(name) && urls.music) fx.soundUrl = urls.music(name);
         else fx.sound = 'none'; // 檔案被刪了就安靜播
       }
-      const base = { kind: p.kind, fx, label: pageLabel(p, r.flow) };
+      const base = { kind: p.kind, fx, label: pageLabel(p, r.flow, r.owner_name) };
 
       if (p.kind === 'montage') {
         const photos = media.filter((m) => m.type !== 'video').map(mediaUrl);

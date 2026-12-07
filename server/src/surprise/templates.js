@@ -271,9 +271,11 @@ export function pageFx(page, flowKey, themeKey) {
   return { ...base, ...own };
 }
 
-export function pageLabel(page, flowKey) {
+/** 頁面名稱；ownerName＝發起人，他自己的「你的話」不顯示成「Mina的話」 */
+export function pageLabel(page, flowKey, ownerName) {
   const def = (FLOWS[flowKey]?.pages || []).find((p) => p.kind === page.kind && p.label);
-  if (page.kind === 'child' || (page.kind === 'words' && page.speaker && !def)) return page.speaker ? `${page.speaker}的話` : PAGE_LABEL[page.kind];
+  if (page.kind === 'child') return page.speaker ? `${page.speaker}的話` : PAGE_LABEL.child;
+  if (page.kind === 'words' && page.speaker && page.speaker !== ownerName && !def) return `${page.speaker}的話`;
   return def?.label || PAGE_LABEL[page.kind] || page.kind;
 }
 
