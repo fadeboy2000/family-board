@@ -196,6 +196,38 @@ export class SurpriseFlow {
     const page = s.pageId ? this.store.page(s.pageId) : null;
 
     switch (p.f) {
+      case 'cancel': {
+        // 先確認，避免誤按把做了一半的驚喜刪掉
+        const r = s.ritualId ? this.store.ritual(s.ritualId) : null;
+        if (s.flow === 'invite') return this.#cancel(user, s);
+        if (r && r.status !== 'draft') {
+          return [
+            text(`要取消整個「${r.protagonist}的驚喜」（${formatTime(r.scheduled_at)}）嗎？取消後電視就不會播。`, [
+              { label: '確定取消這個驚喜', data: 'f=cancelyes' },
+              { label: '只結束修改', data: 'f=cancelexit', display: '結束修改' },
+              { label: '繼續修改', data: 'f=cancelno' },
+            ]),
+          ];
+        }
+        if (!r) return this.#cancel(user, s); // 還沒建立任何內容，直接取消
+        return [
+          text('確定要取消嗎？剛才設定的文字、錄音、照片都會刪掉。', [
+            { label: '確定取消', data: 'f=cancelyes' },
+            { label: '繼續設定', data: 'f=cancelno' },
+          ]),
+        ];
+      }
+      case 'cancelyes': {
+        const r = s.ritualId ? this.store.ritual(s.ritualId) : null;
+        this.sessions.clear(user.id);
+        if (r) this.store.cancel(r.id, user.id);
+        return [text(r && r.status !== 'draft' ? `已取消「${r.protagonist}的驚喜」，電視不會播。` : '好，已整個取消。想重新準備就傳「#驚喜」。')];
+      }
+      case 'cancelexit':
+        this.sessions.clear(user.id);
+        return [text('好，結束修改。剛才改好的地方都已經存好，驚喜會照時間播放。')];
+      case 'cancelno':
+        return s.step === 'review' ? this.#review(user, s, '好，繼續。') : this.#prompt(user, s, '好，繼續：');
       case 'mode':
         return this.#pickMode(user, s, p.v === 'quick' ? 'quick' : 'full');
       case 'flow':
@@ -476,7 +508,7 @@ export class SurpriseFlow {
       if (p.status !== 'skipped' && p.status !== 'invited' && p.kind !== 'media') lines.push(`　${this.#fxDesc(r, p)}`);
       if (p.status !== 'invited' && quick.length < 13) quick.push({ label: `改第${n}頁 ${short(label, 8)}`, data: `f=editpage&id=${p.id}`, display: `改第${n}頁` });
     }
-    return [text([lead, '請確認每一頁的內容：', ...lines].filter(Boolean).join('\n'), quick)];
+    return withCancel([text([lead, '請確認每一頁的內容：', ...lines].filter(Boolean).join('\n'), quick)]);
   }
 
   /** 照片類的頁：誠實說明會放哪些照片 */
@@ -563,7 +595,12 @@ export class SurpriseFlow {
   }
 
   /** 依目前這一步送出提示與按鈕 */
+  /** 每一步都附上「✕ 取消」，不管走到哪都能整個取消 */
   #prompt(user, s, lead = '') {
+    return withCancel(this.#ask(user, s, lead));
+  }
+
+  #ask(user, s, lead = '') {
     const L = (t) => [lead, t].filter(Boolean).join('\n');
     const r = s.ritualId ? this.store.ritual(s.ritualId) : null;
     const page = s.pageId ? this.store.page(s.pageId) : null;
@@ -769,3 +806,13 @@ export class SurpriseFlow {
 }
 
 export { REUSABLE_VOICE };
+
+/** 在最後一則訊息的按鈕最後加上「✕ 取消」（LINE 最多 13 個按鈕） */
+function withCancel(messages) {
+  const msg = messages.at(-1);
+  if (!msg || msg.type !== 'text') return messages;
+  const cancel = { type: 'action', action: { type: 'postback', label: '✕ 取消', data: 'f=cancel', displayText: '取消' } };
+  const items = msg.quickReply?.items || [];
+  msg.quickReply = { items: [...items.slice(0, 12), cancel] };
+  return messages;
+}

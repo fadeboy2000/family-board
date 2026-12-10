@@ -400,3 +400,45 @@ test('頒獎典禮：懸念與獎項只確認文字；頒獎詞；家人接力�
   assert.deepEqual(kinds, ['preview', 'title', '土土', 'Mina', 'montage', 'ending']);
   assert.ok(ctx);
 });
+
+test('每一步都有「✕ 取消」：確認後整個取消；排好的驚喜可選只結束修改', async () => {
+  const { ctx, say, last, quick } = setup();
+  await say(MINA, '#驚喜');
+  assert.ok(quick().some((a) => a.label === '✕ 取消'));
+  await say(MINA, { postback: 'f=mode&v=quick' });
+  await say(MINA, '生日');
+  await say(MINA, '老婆');
+  assert.equal(quick().at(-1).label, '✕ 取消');
+  await say(MINA, { postback: 'f=cancel' });
+  assert.match(last().text, /確定要取消嗎/);
+  await say(MINA, { postback: 'f=cancelno' });
+  assert.match(last().text, /好，繼續/);
+  await say(MINA, { postback: 'f=cancel' });
+  await say(MINA, { postback: 'f=cancelyes' });
+  assert.match(last().text, /已整個取消/);
+  assert.equal(ctx.sessions.get(MINA), null);
+  assert.equal(ctx.db.prepare("SELECT COUNT(*) AS n FROM rituals WHERE status = 'draft'").get().n, 0);
+
+  // 排好的驚喜，在修改中取消
+  await say(MINA, '#驚喜');
+  await say(MINA, { postback: 'f=mode&v=quick' });
+  await say(MINA, '表揚');
+  await say(MINA, '哥哥');
+  await say(MINA, '2 小時後');
+  await say(MINA, '你好棒');
+  await say(MINA, { postback: 'f=rec&v=no' });
+  assert.equal(quick().at(-1).label, '✕ 取消');
+  await say(MINA, { postback: 'f=confirm' });
+  await say(MINA, '#驚喜');
+  await say(MINA, { postback: quick()[0].data }); // 修改哥哥的驚喜
+  await say(MINA, { postback: 'f=cancel' });
+  assert.match(last().text, /要取消整個「哥哥的驚喜」/);
+  await say(MINA, { postback: 'f=cancelexit' });
+  assert.equal(ctx.store.upcomingFor(MINA).length, 1);
+  await say(MINA, '#驚喜');
+  await say(MINA, { postback: quick()[0].data });
+  await say(MINA, { postback: 'f=cancel' });
+  await say(MINA, { postback: 'f=cancelyes' });
+  assert.match(last().text, /已取消「哥哥的驚喜」/);
+  assert.equal(ctx.store.upcomingFor(MINA).length, 0);
+});
